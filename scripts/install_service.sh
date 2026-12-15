@@ -6,6 +6,16 @@ set -euo pipefail
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 DEFAULT_HOME="$(cd -- "$SCRIPT_DIR/.." && pwd)"
 
+plist_workdir() {
+  local p="$1"
+  if command -v plutil >/dev/null 2>&1; then
+    if plutil -extract WorkingDirectory raw -o - "$p" 2>/dev/null; then
+      return 0
+    fi
+  fi
+  sed -n '/<key>WorkingDirectory<\/key>/{n;s/.*<string>\(.*\)<\/string>.*/\1/p;}' "$p" 2>/dev/null | head -n 1
+}
+
 LABEL="com.simstock.watchdog"
 UNIT_NAME="simstock-watchdog.service"
 
@@ -115,6 +125,11 @@ mac_install() {
   agents_dir="$HOME/Library/LaunchAgents"
   mkdir -p "$agents_dir"
   plist="$agents_dir/$LABEL.plist"
+  if [[ -f "$plist" ]] && ! grep -q -- "$HOME_DIR" "$plist"; then
+    warn "已存在指向其他目录的 ${LABEL}，将被改写为本次的 ${HOME_DIR}："
+    warn "  原指向: $(plist_workdir "$plist")"
+    warn "  单用户只能装一个 simstock 看门狗服务，多份部署请用 --home 指到想自启的那一份"
+  fi
 
   cat >"$plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
@@ -231,6 +246,11 @@ linux_install() {
 
   unit="$(unit_path)"
   mkdir -p "$(dirname -- "$unit")"
+  if [[ -f "$unit" ]] && ! grep -q -- "$HOME_DIR" "$unit"; then
+    warn "已存在指向其他目录的 ${UNIT_NAME}，将被改写为本次的 ${HOME_DIR}："
+    warn "  原指向: $(grep -m1 '^WorkingDirectory=' "$unit" | cut -d= -f2-)"
+    warn "  单用户只能装一个 simstock 看门狗服务，多份部署请用 --home 指到想自启的那一份"
+  fi
   cat >"$unit" <<EOF
 [Unit]
 Description=simstock watchdog (A-share paper trading, localhost only)

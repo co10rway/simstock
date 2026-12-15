@@ -151,7 +151,7 @@ if [[ ! -d "$HOME_DIR" ]]; then
   say "已创建部署目录: $HOME_DIR"
 fi
 if ! HOME_DIR="$(cd -- "$HOME_DIR" && pwd)"; then
-  die "无法进入部署目录: $HOME_DIR（是文件而不是目录？权限不足？）"
+  die "无法进入部署目录: ${HOME_DIR}（是文件而不是目录？权限不足？）"
 fi
 
 if [[ "$HOME_DIR" != "$REPO_ROOT" ]]; then

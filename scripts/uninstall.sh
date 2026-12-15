@@ -53,6 +53,16 @@ PYTHON_BIN="$(command -v python3 || true)"
 UID_NUM="$(id -u)"
 OS="$(uname -s)"
 
+plist_workdir() {
+  local p="$1"
+  if command -v plutil >/dev/null 2>&1; then
+    if plutil -extract WorkingDirectory raw -o - "$p" 2>/dev/null; then
+      return 0
+    fi
+  fi
+  sed -n '/<key>WorkingDirectory<\/key>/{n;s/.*<string>\(.*\)<\/string>.*/\1/p;}' "$p" 2>/dev/null | head -n 1
+}
+
 say "== simstock 卸载 =="
 say "home: $HOME_DIR"
 
@@ -62,22 +72,41 @@ say "[1/4] 停常驻服务"
 case "$OS" in
   Darwin)
     PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
-    launchctl bootout "gui/$UID_NUM/$LABEL" 2>/dev/null || true
-    if [[ -f "$PLIST" ]]; then
+    if [[ -f "$PLIST" ]] && ! grep -q -- "$HOME_DIR" "$PLIST"; then
+      # 单用户只有一个 label：已装的服务指向别的部署目录，不能替它拆
+      warn "已安装的 launchd 服务指向其他目录，本 home 不处理它（避免拆掉别人的服务）"
+      warn "  该 plist: $PLIST"
+      warn "  指向目录: $(plist_workdir "$PLIST")"
+      warn "  确认要拆它: launchctl bootout gui/$UID_NUM/$LABEL && rm -f \"$PLIST\""
+    elif [[ -f "$PLIST" ]]; then
+      launchctl bootout "gui/$UID_NUM/$LABEL" 2>/dev/null || true
       launchctl unload -w "$PLIST" 2>/dev/null || true
       rm -f "$PLIST"
       say "已停止并删除 $PLIST"
+      if launchctl print "gui/$UID_NUM/$LABEL" >/dev/null 2>&1; then
+        warn "launchctl print 仍能看到 ${LABEL}，可能还在卸载中；稍后再查: launchctl print gui/$UID_NUM/$LABEL"
+      fi
     else
-      say "未安装 launchd 服务（$PLIST 不存在）"
-    fi
-    if launchctl print "gui/$UID_NUM/$LABEL" >/dev/null 2>&1; then
-      warn "launchctl print 仍能看到 ${LABEL}，可能还在卸载中；稍后再查: launchctl print gui/$UID_NUM/$LABEL"
+      PLISTED=""
+      if launchctl print "gui/$UID_NUM/$LABEL" >/dev/null 2>&1; then
+        PLISTED=1
+      fi
+      if [[ -n "$PLISTED" ]]; then
+        warn "服务 $LABEL 已加载但没有对应的 plist 文件，未强行卸载"
+        warn "  要卸载: launchctl bootout gui/$UID_NUM/$LABEL"
+      else
+        say "未安装 launchd 服务（$PLIST 不存在）"
+      fi
     fi
     ;;
   Linux)
     UNIT="$HOME/.config/systemd/user/$UNIT_NAME"
-    systemctl --user disable --now "$UNIT_NAME" 2>/dev/null || true
-    if [[ -f "$UNIT" ]]; then
+    if [[ -f "$UNIT" ]] && ! grep -q -- "$HOME_DIR" "$UNIT"; then
+      warn "已安装的 systemd unit 指向其他目录，本 home 不处理它（避免停掉别人的服务）"
+      warn "  该 unit: $UNIT"
+      warn "  要停掉它: systemctl --user disable --now $UNIT_NAME"
+    elif [[ -f "$UNIT" ]]; then
+      systemctl --user disable --now "$UNIT_NAME" 2>/dev/null || true
       rm -f "$UNIT"
       say "已停止并删除 $UNIT"
     else

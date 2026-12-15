@@ -234,7 +234,7 @@ rm -f "$SIMSTOCK_HOME/dashboard.json"   # 可选：强制重建（下一轮会�
 
 **原因**（按顺序排查）：
 
-1. **两个进程/两个目录在跑同一份账本**：`fcntl.flock` 只对**同一个文件**有效，跨目录、跨机器（NFS 上 flock 语义还常常不可靠）都不互斥。
+1. **两个进程/两个目录在跑同一份账本**：`fcntl.flock` 只对**同一个文件**有效，跨目录、跨机器（NFS 上 flock 语义还常常不可靠）都不互斥。注意每用户**只有一个** launchd label / systemd unit，所以「装了两份自启服务」的典型表现不是重复成交，而是**只有一份在看护、另一份的进程死了没人管**（见 §12 最后一行）。
 2. **`data/*.pid` 被删过**：单例锁失效，起了两份 `live_monitor`。
 3. **文件系统不支持 flock**（部分网络盘、FAT/exFAT）。
 
@@ -367,11 +367,28 @@ python3 -c "import json;json.load(open('$SIMSTOCK_HOME/config.json'));print('jso
 # 3) 确认新值真的被读到了
 cd "$SIMSTOCK_HOME" && python3 -c "from config import CFG; print(CFG.risk)"
 
-# 4) 重启三个服务：有 pid 的直接杀，没有的按端口杀
+# 4) 重启（首选，看门狗与它管的三个子进程一起按新配置拉起）
+launchctl kickstart -k "gui/$(id -u)/com.simstock.watchdog"     # macOS
+systemctl --user restart simstock-watchdog.service               # Linux
+```
+
+**注意：`deploy.sh` 没有 `--restart` 参数**，重启只有下面三条路，任选一条：
+
+| 方式 | 命令 | 效果 |
+|---|---|---|
+| 整服务重启（首选） | `launchctl kickstart -k gui/$(id -u)/com.simstock.watchdog` / `systemctl --user restart simstock-watchdog.service` | 看门狗 + 三个子进程全部重启，配置全部重读 |
+| 只重启子进程 | 见下面的杀进程代码块 | 不动看门狗，60 秒内按新配置重拉 |
+| 重装服务（幂等） | `bash scripts/install_service.sh --home "$SIMSTOCK_HOME" --python "$(command -v python3)" --port 8131` | `bootout → bootstrap`，等效重启 |
+
+只重启子进程的做法（`serve_dashboard.py` 没有 pid 文件，只能按端口找）：
+
+```bash
+cd "$SIMSTOCK_HOME"
 kill "$(cat data/live_monitor.pid)" 2>/dev/null
 kill "$(cat data/intraday_monitor.pid)" 2>/dev/null
+lsof -nP -iTCP:8131 -sTCP:LISTEN          # 先确认占用者确实是 serve_dashboard.py
 kill "$(lsof -ti tcp:8131)" 2>/dev/null
-# 看门狗 60 秒内会把三个都按新配置拉起来；想立刻生效就手动起
+# 看门狗 60 秒内会把三个都按新配置拉起来
 ```
 
 **注意**：改 `port` 时必须先杀掉旧的 `serve_dashboard.py`，否则旧进程继续占着老端口，看门狗会以为服务没起、再拉一个新进程。
@@ -431,6 +448,7 @@ for ln in open('$SIMSTOCK_HOME/data/reasoning.jsonl'):
 | 收盘调仓没执行 | `daily_digest.py` 只由定时任务触发，常驻进程不做收盘调仓 | 手动 `cd "$SIMSTOCK_HOME" && python3 daily_digest.py` |
 | `ModuleNotFoundError: No module named 'requests'` | cron/launchd 用的是另一个 python | 用绝对路径 python 重装服务：`bash scripts/install_service.sh --python "$(command -v python3)"` |
 | 磁盘被日志吃满 | 事件流有 500 条滚动上限，但 `journal`/`reasoning`/`worklog` 是永久追加 | 归档旧文件：`mkdir -p data/archive && mv data/*.jsonl.2* data/archive/`（不要删当日文件） |
+| 两个目录都部署过，只有一份会自启 | 每用户只有一个 launchd label `com.simstock.watchdog` / systemd unit `simstock-watchdog.service`，后装的覆盖前一个 | 换目录前先 `bash scripts/uninstall.sh --home <旧目录>`；`uninstall.sh` 有归属守卫，只拆 `WorkingDirectory` 等于该目录的那份 |
 | 时钟不对导致成交记到错误日期 | `current_trade_date()` 用行情日期，与系统日期相差 >1 天才回退系统日期 | 校准系统时间；跨时区机器请保持 `TZ=Asia/Shanghai` |
 
 ---

@@ -98,9 +98,22 @@ bash scripts/deploy.sh --home "$HOME" --python "$PY" --port "$PORT" --capital "$
 ### 2.5 验证（必须做，不许跳过）
 
 ```bash
+# 硬判据：看板能打开
 curl -s -o /dev/null -w "%{http_code}\n" "http://127.0.0.1:$PORT/dashboard.html"   # 期望 200
-"$PY" health_check.py                                                              # 期望退出码 0
+
+# 软判据：等常驻进程写完 pid 与 dashboard.json 再跑（最多等 90 秒）
+for i in $(seq 1 9); do
+  "$PY" health_check.py >/dev/null 2>&1 && break
+  sleep 10
+done
+"$PY" health_check.py
 ```
+
+**关于 `health_check.py` 的退出码**：刚部署完的头几十秒里它可能报「live_monitor 存活 ✗」
+或「dashboard.json 不存在」——因为常驻进程还没写出 pid 文件和首份看板数据。这是**正常**的，
+不是部署失败。上面的循环已经处理了这一点：等它自然通过。
+**唯一不可放宽的判据是看板 HTTP 200**；若 200 但 `health_check` 在 90 秒后仍失败，
+才按 §5 排查。
 
 再确认两件容易出问题的事：
 

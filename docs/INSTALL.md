@@ -53,8 +53,8 @@ open http://127.0.0.1:8131/dashboard.html          # macOS
 | 2/7 依赖检查 | `import requests`；缺就 `pip install --user requests` | 打印 pip 日志尾部 + PEP 668 的处理建议后退出 |
 | 3/7 生成 `config.json` | 写入 `host/port/timezone/initial_capital/universe_file` 五个键（其余字段由 `config.py` 的 `DEFAULTS` 合并）；旧文件先备份成 `config.json.bak.<时间戳>`；顺手用 `lsof` 提示端口占用 | 端口占用只 `warn`，不中断 |
 | 4/7 初始化账户 | 调 `scripts/bootstrap.py`：建 `data/` `reports/`、写初始账本 `data/portfolio.json`、建 `data/nav_history.csv` 表头 | `die` |
-| 5/7 注册常驻服务 | 调 `scripts/install_service.sh`：macOS 写 launchd plist，Linux 写 systemd user unit（**只注册看门狗**，三个子服务由看门狗拉起） | `warn` 并转「手动模式」，不中断 |
-| 6/7 健康检查 | 轮询 `http://127.0.0.1:<port>/dashboard.html` **最多 30 秒**要 HTTP 200；再跑一次 `health_check.py`（它的非零退出**只当警告**） | 30 秒拿不到 200 → 打印三个日志尾部并 `exit 1` |
+| 5/7 注册常驻服务 | 调 `scripts/install_service.sh`：macOS 写 launchd plist，Linux 写 systemd user unit（**只注册看门狗**，三个子服务由看门狗拉起）；若已有指向**别的目录**的 plist/unit，覆盖前会打印旧指向 | `warn` 并转「手动模式」，不中断 |
+| 6/7 健康检查 | **唯一硬判据**：轮询 `http://127.0.0.1:<port>/dashboard.html` 最多 30 秒要 HTTP 200。随后跑一次 `health_check.py`，它的非零退出**只当警告、不影响部署成败** | 30 秒拿不到 200 → 打印三个日志尾部并 `exit 1` |
 | 7/7 定时任务 + 横幅 | 仅 `--with-cron` 时写 crontab；最后打印看板 URL、部署路径、python 路径、初始资金、账本路径、报告目录、日志路径、定时任务状态、服务状态，并列出 `tasks.json` 的 8 条任务 | — |
 
 > `--yes` 的实际作用：跳过所有 `[y/N]` 确认。非 tty（管道、CI、agent 调用）时**自动等效于 `--yes`**，不会读 stdin 卡住。
@@ -69,7 +69,7 @@ open http://127.0.0.1:8131/dashboard.html          # macOS
 |---|---|---|---|
 | `--home PATH` | 目录 | 仓库根（脚本上级目录） | 部署/运行目录。与仓库不同时会同步 `*.py`、`dashboard.html`、`tasks.json`、`universes/*.json` 过去，**不动**目标目录里的 `data/`、`reports/`、`config.json`。注意 `scripts/`、`docs/`、`AGENTS.md` **不会**被同步——`deploy.sh`/`uninstall.sh` 仍然要回到仓库里执行（或手动拷过去） |
 | `--python PATH` | 解释器 | 自动探测：`python3.12` → `python3.11` → `python3` → `/opt/homebrew/bin/python3`，取第一个 ≥3.8 的 | 指定运行用 python，会写进 plist / unit 的 `ExecStart` |
-| `--port N` | 整数 | `8131` | 看板端口，写进 `config.json`，同时通过 `SIMSTOCK_PORT` 注入服务环境 |
+| `--port N` | 整数 | `8131` | 看板端口，写进 `config.json`，同时通过 `SIMSTOCK_PORT` 注入服务环境（plist 的 `EnvironmentVariables` / systemd 的 `Environment=`）。**任意端口都可用**；若该端口已被占用会打印 `[警告] 端口 N 已被占用（pid: …）` 并建议 `--port N+1`（只是警告，不中断） |
 | `--capital N` | 数字 | `1000000` | 初始模拟资金，写进 `config.json` 的 `initial_capital` |
 | `--universe FILE` | 相对/绝对路径 | `universes/default.json` | 自选池文件，写进 `config.json` 的 `universe_file` |
 | `--yes` / `-y` | — | 关 | 跳过全部确认；非 tty 时自动生效 |
@@ -163,6 +163,28 @@ journalctl --user -u simstock-watchdog.service -n 50 --no-pager
 loginctl enable-linger "$USER"
 ```
 
+### 4.3 一个用户只能装一份自启服务（重要）
+
+launchd 的 label 是 `com.simstock.watchdog`、systemd 的 unit 是 `simstock-watchdog.service`——**每个用户全局只有一个**。所以：
+
+- **不要给同一个用户装两份**（比如 `~/simstock` 和 `~/simstock2` 各跑一次 `deploy.sh`）。后装的那份会覆盖前一份的 plist/unit，结果只有一个目录有看门狗，另一个目录的看板/监控再也不自愈。
+- 想换部署目录：**先卸旧的，再装新的**。
+
+```bash
+bash scripts/uninstall.sh --home ~/simstock        # 先停掉旧的
+bash scripts/deploy.sh   --home ~/simstock2 --yes  # 再装新的
+```
+
+- `install_service.sh` 在覆盖指向别的目录的 plist/unit 之前会**打印旧指向**；`uninstall.sh --home <某个目录>` 只在 plist/unit 的 `WorkingDirectory` **等于该目录时**才动它，否则只警告并给出手动命令——所以「卸 A 目录」不会顺手拆掉「B 目录」的服务。
+
+多份部署本身不禁止（数据各管各的），但**只有一个能开机自启**；其余的需要手动 `nohup`（见 §9.1）。
+
+**脚本不会替你执行 `loginctl enable-linger`**（那是改系统状态）。想让服务在未登录时也跑，自己确认后执行：
+
+```bash
+loginctl enable-linger "$USER"
+```
+
 ---
 
 ## 5. `--with-cron`：什么时候用，有什么风险
@@ -223,7 +245,14 @@ PATH=<python 所在目录>:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
 
 ## 6. 验证安装是否成功
 
-按顺序做四件事，**全过才算装好**：
+先记住两种判据的区别，别互相混淆：
+
+| 判据 | 谁用 | 标准 |
+|---|---|---|
+| 看板 `HTTP 200` | `deploy.sh` 第 6 步，**唯一硬判据** | 30 秒内拿到 200 就算部署成功 |
+| `health_check.py` 退出码 | 人手验证 / agent 二次验证 | 期望 `0`；但**全新账户首轮行情返回前必然非零**，所以 `deploy.sh` 只把它当警告 |
+
+按顺序做四件事（第 2 步若失败，等 1~2 分钟再跑一次）：
 
 ```bash
 # 1) 看板返回 200
@@ -259,9 +288,20 @@ cd ~/simstock && python3 intraday_monitor.py --once
 
 ```bash
 cd ~/simstock
-bash scripts/uninstall.sh --home ~/simstock      # 先停服务（保留 data/ 与 reports/）
 git pull --ff-only
-bash scripts/deploy.sh --yes                     # 幂等：不重置账户，只更新配置与服务
+bash scripts/deploy.sh --yes      # 幂等：重写 config.json、跳过已有账本、重装服务（bootout → bootstrap）
+```
+
+不需要先 `uninstall.sh`——`deploy.sh` 重装服务时会先 `bootout` / `disable` 旧的再装新的，不会出现两份。
+
+升级后让新代码/新配置生效（`deploy.sh` **没有** `--restart` 参数，重启靠系统服务管理器）：
+
+```bash
+# macOS：整服务重启（看门狗 + 它管的三个子进程按新配置重新拉起）
+launchctl kickstart -k "gui/$(id -u)/com.simstock.watchdog"
+
+# Linux
+systemctl --user restart simstock-watchdog.service
 ```
 
 `deploy.sh` 重复跑的行为：

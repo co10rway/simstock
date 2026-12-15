@@ -233,6 +233,10 @@ lsof -nP -iTCP:8131 -sTCP:LISTEN
 launchctl print "gui/$(id -u)/com.simstock.watchdog" | head -10
 systemctl --user status simstock-watchdog.service --no-pager
 
+# 改完 config.json 后重启（没有 --restart 参数，用系统服务管理器）
+launchctl kickstart -k "gui/$(id -u)/com.simstock.watchdog"
+systemctl --user restart simstock-watchdog.service
+
 # 卸载（默认保留 data/ 与 reports/）
 bash scripts/uninstall.sh --home ~/simstock
 ```
@@ -317,6 +321,7 @@ simstock/
 | 能放到服务器上，从外网看吗？ | 看板只监听 `127.0.0.1`。要远程看用 `ssh -L 8131:127.0.0.1:8131 user@host`，**不要**改成 `0.0.0.0`（它没有鉴权）。 |
 | 怎么改风控参数？ | 照 `config.example.json` 把 `risk`/`breakout` 段写进 `config.json`，然后**重启服务**（配置在进程启动时读一次）。步骤见 [`docs/TROUBLESHOOTING.md`](docs/TROUBLESHOOTING.md) §10。 |
 | 想换股票池？ | 复制 `universes/default.json` 改 `core`/`tactical`，把 `universe_file` 指过去，重启。 |
+| 能给同一个用户装两份吗？ | 能装，但**只有一份能开机自启**：launchd label `com.simstock.watchdog` 与 systemd unit `simstock-watchdog.service` 每用户全局唯一。换目录请先 `bash scripts/uninstall.sh --home <旧目录>` 再装新的（`uninstall.sh` 有归属守卫，不会拆掉别的目录的服务）。 |
 | 数据在哪？备份哪个文件？ | `data/portfolio.json` 是唯一真相（含持仓、成交、逐日结算）。备份它就够，`dashboard.json` 是可重建的派生视图。 |
 | 收益能保证吗？ | 不能。这是模拟盘，策略门槛只是规则参数；且模拟撮合不计滑点与流动性冲击，结果必然比真实交易乐观。 |
 

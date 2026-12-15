@@ -91,6 +91,7 @@ open http://127.0.0.1:8131/dashboard.html      # Linux 用 xdg-open
 | **日报 / 周报** | `daily_digest.py` 收盘调仓 + 日结 + `reports/report_YYYY-MM-DD.md`（含规则化复盘）；`daily_ops.py weekly` 生成周度复盘 |
 | **零价防护** | 盘前/停牌现价为 0 时退回昨收、涨跌幅置 `null`，避免算出 -100% 触发全仓止损 |
 | **行情自动降级** | 腾讯 `qt.gtimg.cn` 主源 → 新浪 `hq.sinajs.cn`（带 Referer）自动切换；批量打包请求（50 只/次），不做 N+1 |
+| **大盘广度** | 东方财富全 A 逐页取涨跌幅（约 56 页，3 线程 + 退避），给出涨/跌/平、涨跌停、涨跌超 3% 家数与全市场中位数；结果缓存 30 分钟并落盘 `data/breadth_latest.json`，接口被限流时用最近快照并标注时间，绝不把过期数据当当天讲 |
 | **AI agent 可部署** | `AGENTS.md` + `tasks.json`（同时给 cron 与 RFC5545 rrule）+ `scripts/deploy.sh`（幂等、非交互） |
 
 **没有的东西**（避免误解）：没有回测引擎、没有券商对接、没有机器学习选股、没有多账户、没有做空/融资、没有分钟级 K 线入库、没有公网部署方案。
@@ -285,6 +286,7 @@ simstock/
 ├── config.py                 ← 配置加载（环境变量 > config.json > DEFAULTS）
 ├── config.example.json       ← 全字段示例（含 risk/breakout/close/schedule）
 ├── data_fetch.py             ← 行情：腾讯主源 → 新浪降级；零价防护；批量 50 只/请求
+├── tunnel.py                 ← 看板公网隧道（ngrok 优先、cloudflared 兜底，运维侧按需使用）
 ├── portfolio.py              ← 账本、费用、T+1、日结、flock 并发锁
 ├── intraday.py               ← 盘中风控与突破加仓（30 秒节拍的核心）
 ├── runner.py                 ← 收盘调仓

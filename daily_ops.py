@@ -9,7 +9,7 @@ import datetime as dt
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from data_fetch import get_quotes, get_index_quotes
+from data_fetch import get_quotes, get_index_quotes, market_breadth
 from portfolio import Portfolio
 from intraday import PORTFOLIO_PATH, NAV_PATH
 from reasoning import record as record_reason
@@ -68,6 +68,29 @@ def premarket():
     L.append(f"## 自选池 {len(WATCH)} 只统计")
     L.append(f"- 上涨 {up} / 下跌 {dn} / 平 {flat}"
              + ("（盘前为零价快照，参考价值有限）" if zero_priced else ""))
+    L.append("")
+
+    # 全市场广度：判断「今天有没有机会」的总开关。指数被权重股撑着而多数
+    # 个股在跌时，从自选池里挑强势股是逆水摸鱼。
+    br = market_breadth()
+    L.append("## 大盘广度（全 A 快照）")
+    if not br:
+        L.append("- 数据缺失（东财接口不可用且无历史快照），今日判断退回指数与自选池口径")
+    else:
+        head = "- " if not br.get("stale") else "- ⚠ 已过期快照，仅供参考："
+        L.append(f"- 上涨 {br['up']} / 下跌 {br['down']} / 平 {br['flat']}"
+                 f"（共 {br['total']} 只，涨跌比 {br['ratio']}）")
+        L.append(f"- 涨幅≥9.9% {br['limit_up']} 只 ／ 跌幅≤-9.9% {br['limit_down']} 只；"
+                 f"涨≥3% {br['up3']} 只 ／ 跌≤-3% {br['down3']} 只")
+        L.append(f"{head}全市场涨跌幅中位数 {br['median']:+.2f}%（快照 {br['ts']}）")
+        ratio = br["ratio"] or 0
+        if ratio and ratio < 0.8:
+            L.append(f"- 判读：涨跌比 {ratio} < 0.8，赚钱效应偏弱，今日以控仓与减仓为主，"
+                     "不追高加仓")
+        elif ratio and ratio > 1.5:
+            L.append(f"- 判读：涨跌比 {ratio} > 1.5，赚钱效应偏强，可按计划执行突破加仓")
+        else:
+            L.append(f"- 判读：涨跌比 {ratio}，多空接近均衡，按个股信号执行、不主动加码")
     L.append("")
 
     L.append("## 当前持仓提醒")

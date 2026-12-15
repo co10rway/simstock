@@ -1,11 +1,15 @@
-"""行情抓取：腾讯 qt.gtimg.cn 为主源，新浪 hq.sinajs.cn 自动降级。
+"""行情抓取：腾讯 qt.gtimg.cn 为主源，新浪 hq.sinajs.cn 自动降级；全市场广度走东方财富。
 
 两条不可动摇的约束：
 1) 盘前/停牌时现价可能返回 0，绝不能用它算浮亏，否则会算出 -100% 并误触发全仓止损。
    遇到零价一律退回昨收，且把涨跌幅置 None（表示"无意义"而不是"0%"）。
 2) 批量取价必须一次请求打包，避免 N+1——盘中 30 秒一轮，请求数是硬约束。
 """
+import json
+import os
 import requests
+import time
+from concurrent.futures import ThreadPoolExecutor
 
 UA = {"User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
                     "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Safari/537.36"}
@@ -200,3 +204,105 @@ def money_flow(code):
     except Exception:
         pass
     return None
+
+
+# ---------------------------------------------------------------- 大盘广度
+# 全市场涨跌家数是「今天到底有没有机会」的总开关：指数由权重股撑着而
+# 三千只下跌时，自选池里挑强势股等于逆水摸鱼。这里按全 A 逐页取涨跌幅，
+# 只取 f3 一个字段（每页 100 行，约 56 页）。
+#
+# 东财对短时高并发很敏感：一次性 8 线程打满后整个 push2 域名会连不上
+# （实测 curl 直接 000，腾讯/新浪同刻正常）。所以这里 3 线程、页间退避、
+# 缓存 30 分钟，并把最近一次有效快照落盘——抓不到时用落盘快照并标注时间，
+# 绝不把「昨天的大盘」当今天讲。
+EM_CLIST = "https://push2.eastmoney.com/api/qt/clist/get"
+EM_FS = "m:0+t:6,m:0+t:80,m:1+t:2,m:1+t:23"   # 沪深主板+创业板+科创板
+BREADTH_TTL = 1800
+BREADTH_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                            "data", "breadth_latest.json")
+_BREADTH_CACHE = {"ts": 0.0, "data": None}
+
+
+def _em_page(pn):
+    params = {"pn": pn, "pz": 100, "po": 1, "np": 1, "fltt": 2, "invt": 2,
+              "fid": "f3", "fs": EM_FS, "fields": "f3"}
+    for attempt in range(2):
+        try:
+            r = requests.get(EM_CLIST, params=params, headers=UA, timeout=8)
+            data = (r.json() or {}).get("data") or {}
+            return data.get("total") or 0, [x.get("f3") for x in (data.get("diff") or [])]
+        except Exception:
+            if attempt == 0:
+                time.sleep(1.5)
+    return 0, []
+
+
+def _load_breadth_snapshot():
+    try:
+        with open(BREADTH_FILE) as f:
+            snap = json.load(f)
+        return snap if isinstance(snap, dict) and snap.get("total") else None
+    except Exception:
+        return None
+
+
+def _save_breadth_snapshot(data):
+    try:
+        os.makedirs(os.path.dirname(BREADTH_FILE), exist_ok=True)
+        with open(BREADTH_FILE, "w") as f:
+            json.dump(data, f, ensure_ascii=False)
+    except Exception:
+        pass
+
+
+def _fallback_breadth(now):
+    """接口不可用时退回最近一次有效快照，并打上 stale 标记。"""
+    snap = _load_breadth_snapshot()
+    if not snap:
+        return None
+    snap = dict(snap)
+    snap["stale"] = True
+    _BREADTH_CACHE.update({"ts": now, "data": snap})
+    return snap
+
+
+def market_breadth(force=False):
+    """全市场涨跌家数/涨跌停/中位数。失败返回 None，调用方必须能容忍缺失。"""
+    now = time.time()
+    if not force and _BREADTH_CACHE["data"] and now - _BREADTH_CACHE["ts"] < BREADTH_TTL:
+        return _BREADTH_CACHE["data"]
+
+    total, first = _em_page(1)
+    if not total:
+        return _fallback_breadth(now)
+    pages = (total + 99) // 100
+    chunks = [first]
+    if pages > 1:
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            for _, rows in pool.map(_em_page, range(2, pages + 1)):
+                chunks.append(rows)
+
+    vals = [v for rows in chunks for v in rows if isinstance(v, (int, float))]
+    if len(vals) < total * 0.8:          # 抓取显著不全时宁可报缺失，也不给半截结论
+        return _fallback_breadth(now)
+    vals.sort()
+    up = sum(1 for v in vals if v > 0)
+    dn = sum(1 for v in vals if v < 0)
+    flat = len(vals) - up - dn
+    data = {
+        "total": len(vals),
+        "up": up, "down": dn, "flat": flat,
+        # 涨停/跌停按幅度近似：主板 10%、创业/科创 20%、ST 5% 各不同，
+        # 这里给的是「涨幅≥9.9% / ≤-9.9%」的家数，用于感受赚钱效应，不做精确统计
+        "limit_up": sum(1 for v in vals if v >= 9.9),
+        "limit_down": sum(1 for v in vals if v <= -9.9),
+        "up3": sum(1 for v in vals if v >= 3),
+        "down3": sum(1 for v in vals if v <= -3),
+        "median": vals[len(vals) // 2],
+        "ts": time.strftime("%Y-%m-%d %H:%M:%S"),
+    }
+    data["ratio"] = round(up / dn, 2) if dn else None
+    data["stale"] = False
+    _BREADTH_CACHE.update({"ts": now, "data": data})
+    _save_breadth_snapshot(data)
+    return data

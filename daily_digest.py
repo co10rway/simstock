@@ -11,7 +11,7 @@ import datetime as dt
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from data_fetch import get_quotes, get_index_quote
+from data_fetch import get_quotes, get_index_quote, market_breadth
 from portfolio import Portfolio
 from runner import run as close_rebalance
 from intraday import (PORTFOLIO_PATH, NAV_PATH, read_journal, log_journal)
@@ -56,6 +56,20 @@ def build_report(pf, date, prices, notes, acts, idx_txt):
     L.append(f"- 现金 ¥{_fmt(rec.get('cash'))}，持仓市值 ¥{_fmt(rec.get('market_value'))}，"
              f"仓位 {rec.get('market_value', 0) / rec.get('total', 1) * 100:.1f}%")
     L.append(f"- 持仓 {rec.get('n_positions', 0)} 只 | {idx_txt}")
+    L.append("")
+
+    # ---- 市场广度：给「今天为什么这么做」一个可核对的市场背景
+    br = market_breadth()
+    L.append("## 市场广度（全 A）")
+    if not br:
+        L.append("- 数据缺失（东财接口不可用且无历史快照），当日结论仅基于指数与个股")
+    else:
+        stale = f"（⚠ 过期快照 {br['ts']}）" if br.get("stale") else f"（快照 {br['ts']}）"
+        L.append(f"- 上涨 {br['up']} / 下跌 {br['down']} / 平 {br['flat']}"
+                 f"（共 {br['total']} 只，涨跌比 {br['ratio']}）{stale}")
+        L.append(f"- 涨幅≥9.9% {br['limit_up']} 只 ／ 跌幅≤-9.9% {br['limit_down']} 只；"
+                 f"涨≥3% {br['up3']} 只 ／ 跌≤-3% {br['down3']} 只")
+        L.append(f"- 全市场涨跌幅中位数 {br['median']:+.2f}%")
     L.append("")
 
     # ---- 成交

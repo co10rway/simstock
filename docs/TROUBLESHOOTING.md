@@ -18,6 +18,11 @@ cd "$SIMSTOCK_HOME" && python3 health_check.py; echo "exit=$?"
 
 退出码 `0` 全通过；`1` 说明下面某一项 ✗，`✗` 那一行就是入口。
 
+> **判据只有一个：看板 `HTTP 200`。**
+> `deploy.sh` 第 6 步只以「30 秒内 `http://127.0.0.1:<port>/dashboard.html` 返回 200」判定部署成功；
+> `health_check.py` 的退出码是**软判据**——全新账户在首轮行情返回前必然报「pid 不存在 / `dashboard.json` 不存在」，
+> 那不算失败。所以：**200 拿不到 = 真故障（往下看 §1）；200 拿到了但 `health_check` 在 90 秒后仍失败 = 按对应条目排查**。
+
 ---
 
 ## 1. 看板打不开
@@ -44,7 +49,17 @@ nohup python3 "$SIMSTOCK_HOME/serve_dashboard.py" >> "$SIMSTOCK_HOME/data/dash.o
 
 ### 1.2 端口被别的进程占了
 
-**现象**：`serve_dashboard.py` 前台启动立刻退出，stderr 里 `OSError: [Errno 48] Address already in use`；看门狗日志里反复出现「检测到 serve_dashboard 未运行，正在重启」。
+**现象**：`serve_dashboard.py` 前台启动立刻退出，stderr 里 `OSError: [Errno 48] Address already in use`；看门狗日志里反复出现「检测到 serve_dashboard 未运行，正在重启」；`curl` 该端口可能返回 **404 或别的服务的页面**（因为监听者是别人）。
+
+**关键区分**：端口「能连上」不等于「看板在跑」。判断方法——
+
+```bash
+# 返回 200 且页面是看板 → 正常
+curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8131/dashboard.html
+# 返回 404/其他页面 → 占用者是别的程序，你的 serve_dashboard 已经 Bind 失败
+lsof -nP -iTCP:8131 -sTCP:LISTEN        # 看 COMMAND 是不是 python3 … serve_dashboard.py
+tail -n 20 "$SIMSTOCK_HOME/data/watchdog.err.log" | grep -i "Errno 48"
+```
 
 **原因**：8131 被占。可能是上一次的 `serve_dashboard.py` 没退干净，也可能是别的服务。
 

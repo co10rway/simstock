@@ -69,7 +69,7 @@ open http://127.0.0.1:8131/dashboard.html          # macOS
 |---|---|---|---|
 | `--home PATH` | 目录 | 仓库根（脚本上级目录） | 部署/运行目录。与仓库不同时会同步 `*.py`、`dashboard.html`、`tasks.json`、`universes/*.json` 过去，**不动**目标目录里的 `data/`、`reports/`、`config.json`。注意 `scripts/`、`docs/`、`AGENTS.md` **不会**被同步——`deploy.sh`/`uninstall.sh` 仍然要回到仓库里执行（或手动拷过去） |
 | `--python PATH` | 解释器 | 自动探测：`python3.12` → `python3.11` → `python3` → `/opt/homebrew/bin/python3`，取第一个 ≥3.8 的 | 指定运行用 python，会写进 plist / unit 的 `ExecStart` |
-| `--port N` | 整数 | `8131` | 看板端口，写进 `config.json`，同时通过 `SIMSTOCK_PORT` 注入服务环境（plist 的 `EnvironmentVariables` / systemd 的 `Environment=`）。**任意端口都可用**；若该端口已被占用会打印 `[警告] 端口 N 已被占用（pid: …）` 并建议 `--port N+1`（只是警告，不中断） |
+| `--port N` | 整数 | `8131` | 看板端口，写进 `config.json`，同时通过 `SIMSTOCK_PORT` 注入服务环境（plist 的 `EnvironmentVariables` / systemd 的 `Environment=`）。**任意空闲端口都可用**（实测 `port: 8297` → `serve_dashboard.py` 自报 `看板服务 http://127.0.0.1:8297/dashboard.html`，`curl` 返回 200）；若该端口已被占用会打印 `[警告] 端口 N 已被占用（pid: …）` 并建议 `--port N+1`（只是警告，不中断） |
 | `--capital N` | 数字 | `1000000` | 初始模拟资金，写进 `config.json` 的 `initial_capital` |
 | `--universe FILE` | 相对/绝对路径 | `universes/default.json` | 自选池文件，写进 `config.json` 的 `universe_file` |
 | `--yes` / `-y` | — | 关 | 跳过全部确认；非 tty 时自动生效 |
@@ -89,6 +89,8 @@ bash scripts/deploy.sh --port 8132 --capital 500000 --yes     # 换端口 + 改�
 bash scripts/deploy.sh --no-service --yes                     # 只初始化，不装自启
 bash scripts/deploy.sh --with-cron --yes                      # 没有 schedule 工具的 agent 用这个
 ```
+
+**部署到仓库以外（`--home` ≠ 仓库目录）时会发生什么**：脚本会先把运行文件复制到目标目录——`*.py`、`dashboard.html`、`tasks.json`、`universes/*.json`，再在目标目录里生成 `config.json` 并建好 `data/`、`reports/`。所以 `/tmp/xxx` 这种地方也能直接跑起来。注意它**不动**目标目录里已有的 `data/`、`reports/`、`config.json`（那是运行数据与个性化配置），也**不复制** `scripts/`、`docs/`、`AGENTS.md`——`deploy.sh`/`uninstall.sh` 仍然在仓库里执行。
 
 ### 3.1 其它脚本的参数
 

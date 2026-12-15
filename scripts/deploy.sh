@@ -281,6 +281,20 @@ fi
 # ---------------------------------------------------------------- 6 健康检查
 step 6/7 "健康检查"
 URL="http://127.0.0.1:$PORT/dashboard.html"
+JSON_URL="http://127.0.0.1:$PORT/dashboard.json"
+
+# 只认「自己的看板」：HTTP 200 会被端口上恰好存在的别的服务骗过（真实踩过：
+# 端口被占时 serve_dashboard 直接 Bind 失败，而 curl 拿到的是别人的 200/404）。
+# 因此额外要求 dashboard.json 能取回且含 account/updated 字段。
+probe_dashboard() {
+  local body
+  body="$(curl -s -m 2 "$JSON_URL" 2>/dev/null || true)"
+  [[ -n "$body" ]] || return 1
+  printf '%s' "$body" | grep -q '"account"' || return 1
+  printf '%s' "$body" | grep -q '"updated"' || return 1
+  return 0
+}
+
 tail_logs() {
   local f
   for f in "$DATA_DIR/watchdog.err.log" "$DATA_DIR/live.out.log" "$DATA_DIR/watchdog.out.log"; do
@@ -294,7 +308,7 @@ tail_logs() {
 
 if [[ "$NO_SERVICE" -eq 1 || "$NO_START" -eq 1 ]]; then
   code="$(curl -s -o /dev/null -m 2 -w '%{http_code}' "$URL" 2>/dev/null || true)"
-  if [[ "$code" == "200" ]]; then
+  if [[ "$code" == "200" ]] && probe_dashboard; then
     say "端口 $PORT 上已有看板响应（HTTP 200）——可能是别的部署实例，本次未启动新服务"
   else
     say "本次未启动服务，跳过健康检查。启动后自测："
@@ -305,7 +319,7 @@ else
   HTTP_OK=0
   for i in $(seq 1 30); do
     code="$(curl -s -o /dev/null -m 2 -w '%{http_code}' "$URL" 2>/dev/null || true)"
-    if [[ "$code" == "200" ]]; then
+    if [[ "$code" == "200" ]] && probe_dashboard; then
       HTTP_OK=1
       say "看板已就绪（${i}s，HTTP 200）"
       break
@@ -313,7 +327,13 @@ else
     sleep 1
   done
   if [[ "$HTTP_OK" -ne 1 ]]; then
-    warn "30 秒内未拿到 HTTP 200（最后一次: ${code:-000}）"
+    if [[ "$code" == "200" ]]; then
+      warn "端口 $PORT 返回 200，但 ${JSON_URL} 取不到看板数据——该端口上跑的不是 simstock 看板"
+      warn "（常见原因：端口被别的东西占着，serve_dashboard 启动时 Bind 失败）"
+      warn "处理：换一个端口重跑，例如 --port $((PORT + 1))"
+    else
+      warn "30 秒内未拿到 HTTP 200（最后一次: ${code:-000}）"
+    fi
     tail_logs
     say ""
     say "排查顺序："

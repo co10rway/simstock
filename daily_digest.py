@@ -11,7 +11,7 @@ import datetime as dt
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from data_fetch import get_quotes, get_index_quote, market_breadth
+from data_fetch import get_quotes, get_index_quote, market_breadth, market_news
 from portfolio import Portfolio
 from runner import run as close_rebalance
 from intraday import (PORTFOLIO_PATH, NAV_PATH, read_journal, log_journal)
@@ -71,6 +71,15 @@ def build_report(pf, date, prices, notes, acts, idx_txt):
                  f"涨≥3% {br['up3']} 只 ／ 跌≤-3% {br['down3']} 只")
         L.append(f"- 全市场涨跌幅中位数 {br['median']:+.2f}%")
     L.append("")
+
+    # ---- 当日要闻：给复盘一个外部变量视角，只陈述快讯原文，不编因果
+    news = market_news(limit=5)
+    if news:
+        L.append("## 当日要闻")
+        for n in news:
+            txt = n["text"] if len(n["text"]) <= 110 else n["text"][:110] + "…"
+            L.append(f"- {n['time']} {txt}" + ("（过期快照）" if n.get("stale") else ""))
+        L.append("")
 
     # ---- 成交
     L.append(f"## 今日成交（{len(trades_today)} 笔）")

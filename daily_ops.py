@@ -9,7 +9,7 @@ import datetime as dt
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from data_fetch import get_quotes, get_index_quotes, market_breadth
+from data_fetch import get_quotes, get_index_quotes, market_breadth, market_news
 from portfolio import Portfolio
 from intraday import PORTFOLIO_PATH, NAV_PATH
 from reasoning import record as record_reason
@@ -91,6 +91,20 @@ def premarket():
             L.append(f"- 判读：涨跌比 {ratio} > 1.5，赚钱效应偏强，可按计划执行突破加仓")
         else:
             L.append(f"- 判读：涨跌比 {ratio}，多空接近均衡，按个股信号执行、不主动加码")
+    L.append("")
+
+    # 要闻：只列最近 18 小时、与 A 股相关的快讯，供开盘前扫一眼外部变量
+    news = market_news(limit=6)
+    L.append("## 盘前要闻（新浪 7x24）")
+    if not news:
+        L.append("- 快讯源不可用，今日不看消息面，仅按价格与规则执行")
+    else:
+        for n in news:
+            mark = "（过期快照）" if n.get("stale") else ""
+            txt = n["text"] if len(n["text"]) <= 110 else n["text"][:110] + "…"
+            L.append(f"- {n['time']} {txt}{mark}")
+        L.append("")
+        L.append("> 要闻只作背景，不构成交易信号；加仓/减仓仍按既定价格规则执行。")
     L.append("")
 
     L.append("## 当前持仓提醒")

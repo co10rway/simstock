@@ -7,6 +7,8 @@
 """
 import json
 import os
+import re
+import datetime as dt
 import requests
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -264,6 +266,135 @@ def _fallback_breadth(now):
     snap["stale"] = True
     _BREADTH_CACHE.update({"ts": now, "data": snap})
     return snap
+
+
+def market_breadth(force=False):
+    """全市场涨跌家数/涨跌停/中位数。失败返回 None，调用方必须能容忍缺失。"""
+    now = time.time()
+    if not force and _BREADTH_CACHE["data"] and now - _BREADTH_CACHE["ts"] < BREADTH_TTL:
+        return _BREADTH_CACHE["data"]
+
+    total, first = _em_page(1)
+    if not total:
+        return _fallback_breadth(now)
+    pages = (total + 99) // 100
+    chunks = [first]
+    if pages > 1:
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            for _, rows in pool.map(_em_page, range(2, pages + 1)):
+                chunks.append(rows)
+
+    vals = [v for rows in chunks for v in rows if isinstance(v, (int, float))]
+    if len(vals) < total * 0.8:          # 抓取显著不全时宁可报缺失，也不给半截结论
+        return _fallback_breadth(now)
+    vals.sort()
+    up = sum(1 for v in vals if v > 0)
+    dn = sum(1 for v in vals if v < 0)
+    flat = len(vals) - up - dn
+    data = {
+        "total": len(vals),
+        "up": up, "down": dn, "flat": flat,
+        # 涨停/跌停按幅度近似：主板 10%、创业/科创 20%、ST 5% 各不同，
+        # 这里给的是「涨幅≥9.9% / ≤-9.9%」的家数，用于感受赚钱效应，不做精确统计
+        "limit_up": sum(1 for v in vals if v >= 9.9),
+        "limit_down": sum(1 for v in vals if v <= -9.9),
+        "up3": sum(1 for v in vals if v >= 3),
+        "down3": sum(1 for v in vals if v <= -3),
+        "median": vals[len(vals) // 2],
+        "ts": time.strftime("%Y-%m-%d %H:%M:%S"),
+    }
+    data["ratio"] = round(up / dn, 2) if dn else None
+    data["stale"] = False
+    _BREADTH_CACHE.update({"ts": now, "data": data})
+    _save_breadth_snapshot(data)
+    return data
+
+
+# ---------------------------------------------------------------- 财经快讯
+# 新浪 7x24 全球财经快讯（zhibo_id=152）是唯一一个不需要签名、不需要 cookie、
+# 且时间戳真实的免费源。东财快讯要 fastColumn 参数、财联社要签名，都不可靠。
+# 只做「盘前/盘后各看几条」的用途：抓不到就返回空，绝不阻断日结。
+SINA_ZB = "https://zhibo.sina.com.cn/api/zhibo/feed"
+SINA_ZB_ID = 152
+NEWS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                         "data", "news_latest.json")
+_TAG_RE = re.compile(r"<[^>]+>")
+# A 股交易真正会看的关键词：政策、流动性、外部冲击、产业链
+NEWS_KEYWORDS = ("A股", "沪指", "深证", "创业板", "科创板", "北向", "外资", "央行",
+                 "证监会", "国务院", "财政部", "降准", "降息", "LPR", "逆回购",
+                 "关税", "美联储", "美股", "汇率", "人民币", "新能源", "半导体",
+                 "白酒", "医药", "军工", "地产", "涨停", "跌停", "退市", "分红")
+
+
+def _clean(text):
+    return _TAG_RE.sub("", text or "").replace("&nbsp;", " ").strip()
+
+
+def market_news(limit=8, hours=18):
+    """最近若干小时的财经快讯，按「与 A 股相关」优先、其余按时间补齐。"""
+    params = {"page": 1, "page_size": 40, "zhibo_id": SINA_ZB_ID,
+              "tag_id": 0, "dire": "f", "dpc": 1}
+    try:
+        r = requests.get(SINA_ZB, params=params, headers={
+            **UA, "Referer": "https://finance.sina.com.cn"}, timeout=8)
+        items = ((r.json() or {}).get("result") or {}).get("data", {})
+        items = ((items.get("feed") or {}).get("list")) or []
+    except Exception:
+        items = []
+
+    now = dt.datetime.now()
+    out, seen = [], set()
+    for it in items:
+        text = _clean(it.get("rich_text"))
+        stamp = (it.get("create_time") or "").strip()
+        if len(text) < 10:
+            continue
+        try:
+            when = dt.datetime.strptime(stamp, "%Y-%m-%d %H:%M:%S")
+        except ValueError:
+            continue
+        if (now - when).total_seconds() > hours * 3600 or when > now:
+            continue
+        key = text[:40]
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append({"time": stamp[5:16], "text": text,
+                    "hot": any(k in text for k in NEWS_KEYWORDS)})
+
+    if not out:
+        snap = _load_news_snapshot()
+        if snap:
+            for s in snap:
+                s["stale"] = True
+            return snap
+        return []
+
+    picked = [x for x in out if x["hot"]][:limit]
+    if len(picked) < limit:
+        picked += [x for x in out if not x["hot"]][:limit - len(picked)]
+    for x in picked:
+        x["stale"] = False
+    _save_news_snapshot(picked)
+    return picked
+
+
+def _load_news_snapshot():
+    try:
+        with open(NEWS_FILE) as f:
+            data = json.load(f)
+        return data if isinstance(data, list) and data else None
+    except Exception:
+        return None
+
+
+def _save_news_snapshot(items):
+    try:
+        os.makedirs(os.path.dirname(NEWS_FILE), exist_ok=True)
+        with open(NEWS_FILE, "w") as f:
+            json.dump(items, f, ensure_ascii=False)
+    except Exception:
+        pass
 
 
 def market_breadth(force=False):

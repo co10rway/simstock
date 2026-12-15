@@ -55,11 +55,11 @@ lsof -nP -iTCP:8131 -sTCP:LISTEN            # 看占用者 PID 与进程名
 # 确认是本项目的旧进程再杀：
 kill "$(lsof -ti tcp:8131)"
 # 换端口：改 config.json 的 port，然后杀掉旧进程让看门狗按新端口重拉
-python3 - <<'PY'
-import json, pathlib
-p = pathlib.Path("$SIMSTOCK_HOME/config.json")  # 换成真实路径
+python3 - "$SIMSTOCK_HOME/config.json" <<'PY'
+import json, pathlib, sys
+p = pathlib.Path(sys.argv[1])
 d = json.loads(p.read_text()); d["port"] = 8132
-p.write_text(json.dumps(d, ensure_ascii=False, indent=2))
+p.write_text(json.dumps(d, ensure_ascii=False, indent=2) + "\n")
 PY
 ```
 

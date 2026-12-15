@@ -15,7 +15,6 @@ DEFAULTS = {
     "port": 8131,
     "timezone": "Asia/Shanghai",
     "initial_capital": 1000000,
-    "currency": "CNY",
     "universe_file": "universes/default.json",
     "fees": {
         "commission_rate": 0.00025,     # 佣金 0.025%
@@ -46,6 +45,8 @@ DEFAULTS = {
         "weak_underperf": 2.0,          # 跑输指数超过该百分点视为弱势
         "sell_weak_min_loss": -0.01,    # 弱势且浮亏超过 1% 才砍
         "buy_top_n": 2,                 # 收盘最多新开几只
+        "buy_min_chg_pct": 1.5,         # 收盘调入的最低当日涨幅（%）
+        "buy_min_vol_ratio": 1.2,       # 收盘调入的最低量比
     },
     "schedule": {
         "session_poll_s": 30,           # 交易时段轮询（真实风控节拍）
@@ -53,7 +54,6 @@ DEFAULTS = {
         "intraday_poll_s": 300,         # 保险线轮询
         "watchdog_interval_s": 60,      # 看门狗检查间隔
         "event_cooldown_s": 600,        # 同类事件去重窗口
-        "news_interval_s": 180,
     },
     "sessions": [["09:30", "11:30"], ["13:00", "15:00"]],
 }

@@ -250,7 +250,15 @@ day_pnl = total - prev_total
 
 节拍全部在模块导入时从 `CFG` 读成常量，所以改 `config.json` 后**必须重启对应进程**才生效（见 `TROUBLESHOOTING.md` §10）。唯一不受 `config.json` 影响的是前端 15 秒刷新——那是 `dashboard.html` 里的 `POLL_MS`，要改得动前端。
 
-**已知的硬编码残留**：`runner.py` 的收盘调仓里，买入候选门槛 `chg_pct < 1.5`（涨幅）与 `vol_ratio < 1.2`（量比）仍是函数内字面量，`config.close` 只暴露了 `weak_underperf` / `sell_weak_min_loss` / `buy_top_n` 三个键。要调这两个门槛目前得改代码。
+**已知的硬编码 / 未使用项**（读代码时会遇到，不是文档写错）：
+
+| 项 | 现状 | 影响 |
+|---|---|---|
+| `runner.py` 收盘买入门槛 | `chg_pct < 1.5`、`vol_ratio < 1.2` 是函数内字面量 | `config.close` 只暴露 `weak_underperf` / `sell_weak_min_loss` / `buy_top_n`，要调这两个门槛得改代码 |
+| `reasoning.py` 的落盘目录 | 用 `os.path.dirname(__file__)/data`，**没走** `CFG.home` / `SIMSTOCK_HOME` | 代码目录与运行目录相同时无差别；只有把 `SIMSTOCK_HOME` 指到第三个位置时，`reasoning.jsonl`/`worklog.jsonl` 会落到代码目录 |
+| `schedule.news_interval_s` | 读进 `live_monitor.NEWS_INTERVAL_S`，但**没有任何代码使用** | 当前没有资讯/新闻模块，改它没有效果 |
+| `currency` | 在 `DEFAULTS` 里，**没有代码读取** | 纯占位，改它没有效果 |
+| `dashboard.html` 的 `POLL_MS` | 前端常量 15000 | 要改刷新频率得改前端，不是配置 |
 
 ## 7. `dashboard.json` schema
 

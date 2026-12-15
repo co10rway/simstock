@@ -7,8 +7,10 @@ import json
 import os
 import datetime as dt
 
-BASE = os.path.dirname(os.path.abspath(__file__))
-PATH = os.path.join(BASE, "data", "reasoning.jsonl")
+from config import CFG
+
+BASE = str(CFG.home)
+PATH = CFG.reasoning_path
 
 
 def record(kind, title, detail="", facts=None, action="", action_type="none",
@@ -37,7 +39,7 @@ def record(kind, title, detail="", facts=None, action="", action_type="none",
 
 def log_work(text, code=None, side=None, reason=None, pnl_pct=None):
     """运维/成交流水，写入 data/worklog.jsonl。"""
-    path = os.path.join(BASE, "data", "worklog.jsonl")
+    path = CFG.worklog_path
     rec = {"ts": dt.datetime.now().isoformat(timespec="seconds"), "text": text,
            "code": code, "side": side, "reason": reason, "pnl_pct": pnl_pct}
     try:

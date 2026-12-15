@@ -26,6 +26,8 @@ _C = CFG.close
 WEAK_UNDERPERF = _C["weak_underperf"]        # 跑输指数超过该百分点视为弱势
 SELL_WEAK_MIN_LOSS = _C["sell_weak_min_loss"]  # 弱势且浮亏超过该阈值才砍
 BUY_TOP_N = int(_C["buy_top_n"])               # 收盘最多新开几只
+BUY_MIN_CHG_PCT = _C["buy_min_chg_pct"]        # 收盘调入的最低当日涨幅（%）
+BUY_MIN_VOL_RATIO = _C["buy_min_vol_ratio"]    # 收盘调入的最低量比
 
 
 def close_rebalance(pf, date, prices, qmap):
@@ -81,10 +83,10 @@ def close_rebalance(pf, date, prices, qmap):
             q = qmap.get(code)
             if not q or not q.get("chg_pct"):
                 continue
-            if q["chg_pct"] < 1.5:
+            if q["chg_pct"] < BUY_MIN_CHG_PCT:
                 continue
             vr = q.get("vol_ratio")
-            if vr is not None and vr < 1.2:
+            if vr is not None and vr < BUY_MIN_VOL_RATIO:
                 continue
             cands.append((code, name, q["price"], q["chg_pct"], vr or 0))
         cands.sort(key=lambda x: (-x[3], -x[4]))

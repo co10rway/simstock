@@ -24,7 +24,6 @@ from config import CFG
 _SCH = CFG.schedule
 SESSION_POLL_S = int(_SCH["session_poll_s"])
 IDLE_POLL_S = int(_SCH["idle_poll_s"])
-NEWS_INTERVAL_S = int(_SCH["news_interval_s"])
 
 WATCH = [c for c, _ in (UNIVERSE + TACTICAL)]
 _LAST_EVENT = {}          # (code, kind) -> ts，用于事件去重

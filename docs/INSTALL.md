@@ -188,9 +188,9 @@ bash scripts/deploy.sh --with-cron --yes
 # simstock-managed begin (deploy.sh 生成，勿手改；删除本块即可停用)
 CRON_TZ=Asia/Shanghai
 PATH=<python 所在目录>:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
-15 9 * * 1-5 cd /Users/you/simstock && python3 daily_ops.py premarket  # simstock:premarket
-5 10 * * 1-5 cd /Users/you/simstock && python3 intraday_monitor.py --once  # simstock:intraday_1005
-...（共 8 条，内容全部来自 tasks.json，不是写死的）
+15 9 * * 1-5 cd /Users/you/simstock && /opt/homebrew/bin/python3 daily_ops.py premarket  # simstock:premarket
+5 10 * * 1-5 cd /Users/you/simstock && /opt/homebrew/bin/python3 intraday_monitor.py --once  # simstock:intraday_1005
+...（共 8 条，时点与命令来自 tasks.json；命令开头的 python3 会被替换成部署时探测到的解释器绝对路径）
 # simstock-managed end
 ```
 

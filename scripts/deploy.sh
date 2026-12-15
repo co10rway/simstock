@@ -150,7 +150,9 @@ if [[ ! -d "$HOME_DIR" ]]; then
   mkdir -p "$HOME_DIR" || die "无法创建部署目录: $HOME_DIR"
   say "已创建部署目录: $HOME_DIR"
 fi
-HOME_DIR="$(cd -- "$HOME_DIR" && pwd)"
+if ! HOME_DIR="$(cd -- "$HOME_DIR" && pwd)"; then
+  die "无法进入部署目录: $HOME_DIR（是文件而不是目录？权限不足？）"
+fi
 
 if [[ "$HOME_DIR" != "$REPO_ROOT" ]]; then
   say "目标目录 $HOME_DIR 与仓库 $REPO_ROOT 不同，同步运行文件（不动 data/、reports/、config.json）"
@@ -234,15 +236,22 @@ say "已写入 ${CONFIG_PATH}（其余字段由 config.py 的 DEFAULTS 合并）
 if command -v lsof >/dev/null 2>&1; then
   BUSY="$(lsof -ti "tcp:$PORT" 2>/dev/null | head -n 3 || true)"
   if [[ -n "$BUSY" ]]; then
-    warn "端口 $PORT 已被占用（pid: $(printf '%s ' $BUSY)），新服务可能起不来。"
+    warn "端口 $PORT 已被占用（pid: $(printf '%s' "$BUSY" | tr '\n' ' ')），新服务可能起不来。"
     warn "查占用者: lsof -nP -iTCP:${PORT}；换端口重跑: --port $((PORT + 1))"
   fi
 fi
 
 # ---------------------------------------------------------------- 4 账户初始化
 step 4/7 "初始化账户"
+if [[ "$FORCE" -eq 1 && -f "$DATA_DIR/portfolio.json" ]]; then
+  if ! confirm "== --force 会重置账本 data/portfolio.json（旧文件会先备份成 .bak.<时间戳>），继续？"; then
+    die "已取消（未改动账本）。去掉 --force 可保留现有账户。"
+  fi
+fi
 BOOT_ARGS=(--home "$HOME_DIR" --capital "$CAPITAL")
-[[ "$FORCE" -eq 1 ]] && BOOT_ARGS+=(--force)
+if [[ "$FORCE" -eq 1 ]]; then
+  BOOT_ARGS+=(--force)
+fi
 run_py "$SCRIPT_DIR/bootstrap.py" "${BOOT_ARGS[@]}" || die "bootstrap.py 失败，账本未初始化"
 
 # ---------------------------------------------------------------- 5 系统服务
@@ -340,6 +349,7 @@ if [[ "$WITH_CRON" -eq 1 ]]; then
     run_py - "$HOME_DIR" "$PYTHON_BIN" >"$TMP_DIR/cron.block" <<'PYCODE'
 import json
 import os
+import re
 import shlex
 import sys
 
@@ -365,6 +375,8 @@ for t in doc.get("tasks") or []:
     if not cron or not cmd:
         continue
     tid = (t.get("id") or t.get("title") or "task").strip()
+    # cron 的 PATH 很短，把开头的 python3/python 换成解释器绝对路径
+    cmd = re.sub(r"^(python3|python)(?=\s)", shlex.quote(py), cmd)
     lines.append("%s cd %s && %s  # simstock:%s" % (cron, shlex.quote(home), cmd, tid))
     count += 1
 lines.append("# simstock-managed end")

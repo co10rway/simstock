@@ -1,5 +1,8 @@
 # simstock · A 股纯模拟盘（paper trading）
 
+[![CI](https://github.com/co10rway/simstock/actions/workflows/ci.yml/badge.svg)](https://github.com/co10rway/simstock/actions/workflows/ci.yml)
+
+
 一句话：**在你自己电脑上跑一套 A 股自动交易与风控系统，初始资金 100 万，全部是模拟撮合——不接券商、不下真实订单、不产生任何真实资金流动。**
 
 > ## ⚠️ 免责声明

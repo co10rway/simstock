@@ -15,6 +15,13 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest]
         python: ["3.9", "3.11", "3.13"]
+        exclude:
+          # ubuntu-latest 已升到 24.04+，镜像不再提供 3.9；3.9 单独在 22.04 上测
+          - os: ubuntu-latest
+            python: "3.9"
+        include:
+          - os: ubuntu-22.04
+            python: "3.9"
 
     steps:
       - uses: actions/checkout@v4
@@ -100,7 +107,9 @@ jobs:
           for f in data/portfolio.json dashboard.json config.json; do
             if [ -e "$f" ]; then echo "::error::不应提交 $f"; fail=1; fi
           done
-          if grep -rIl --exclude-dir=.git -E "oauth_token|ghp_[A-Za-z0-9]{20,}|sk-[A-Za-z0-9]{20,}" . ; then
+          # 排除 .github：工作流文件里的特征串会匹配到自己（自指误报）
+          if grep -rIl --exclude-dir=.git --exclude-dir=.github \
+               -E "oauth_token|ghp_[A-Za-z0-9]{20,}|sk-[A-Za-z0-9]{20,}" . ; then
             echo "::error::疑似泄露凭据"; fail=1
           fi
           exit $fail

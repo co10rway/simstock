@@ -287,7 +287,6 @@ simstock/
 ├── config.py                 ← 配置加载（环境变量 > config.json > DEFAULTS）
 ├── config.example.json       ← 全字段示例（含 risk/breakout/close/schedule）
 ├── data_fetch.py             ← 行情：腾讯主源 → 新浪降级；零价防护；批量 50 只/请求
-├── tunnel.py                 ← 看板公网隧道（ngrok 优先、cloudflared 兜底，运维侧按需使用）
 ├── portfolio.py              ← 账本、费用、T+1、日结、flock 并发锁
 ├── intraday.py               ← 盘中风控与突破加仓（30 秒节拍的核心）
 ├── runner.py                 ← 收盘调仓

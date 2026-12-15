@@ -1,0 +1,77 @@
+{
+  "version": 1,
+  "timezone": "Asia/Shanghai",
+  "description": "simstock 的定时任务清单。同时提供 cron 表达式（给 crontab/systemd）和 RFC5545 rrule（给 AI agent 的 schedule 类工具）。两者表达同一组时点，部署时任选其一，不要重复创建。",
+  "notes": [
+    "时间均为 A 股交易时段相关的本地时间（Asia/Shanghai）。",
+    "盘中检查点只是显式汇报点；真实的 30 秒风控节拍由常驻进程 live_monitor 承担，不依赖这些定时任务。",
+    "command 中的 python3 请替换为部署时探测到的解释器路径。",
+    "所有命令都必须在部署目录（SIMSTOCK_HOME）下执行。"
+  ],
+  "tasks": [
+    {
+      "id": "premarket",
+      "title": "A股模拟盘盘前早报",
+      "cron": "15 9 * * 1-5",
+      "rrule": "DTSTART;TZID=Asia/Shanghai:20260101T091500\nRRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR",
+      "command": "python3 daily_ops.py premarket",
+      "prompt": "现在是 A 股开盘前（09:15）。请在 simstock 部署目录下执行 `python3 daily_ops.py premarket`，然后读取 premarket_latest.md，用 5-8 行简报：指数与情绪、自选池多空、当前持仓与风控线。盘前行情源通常回报昨收价、涨跌幅显示 0.00%，要如实说明这是『尚无今日成交』而不是平盘。不要承诺盈利。"
+    },
+    {
+      "id": "intraday_1005",
+      "title": "A股模拟盘早盘检查",
+      "cron": "5 10 * * 1-5",
+      "rrule": "DTSTART;TZID=Asia/Shanghai:20260101T100500\nRRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR",
+      "command": "python3 intraday_monitor.py --once",
+      "prompt": "现在是开盘后约 10 分钟。请执行模拟盘盘中风控检查：在部署目录运行 `python3 intraday_monitor.py --once`。有操作则用 1-3 行告知，无操作短句说明。全部自动进行，无需用户批准；如实报告，不承诺盈利。"
+    },
+    {
+      "id": "intraday_1030",
+      "title": "A股模拟盘上午盘中检查",
+      "cron": "30 10 * * 1-5",
+      "rrule": "DTSTART;TZID=Asia/Shanghai:20260101T103000\nRRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR",
+      "command": "python3 intraday_monitor.py --once",
+      "prompt": "现在是上午盘中时段。请执行 `python3 intraday_monitor.py --once`。有操作则 1-3 行简报，无操作短句说明『盘中无触发』。不要冗长，不要保证盈利。"
+    },
+    {
+      "id": "intraday_1330",
+      "title": "A股模拟盘午后开盘检查",
+      "cron": "30 13 * * 1-5",
+      "rrule": "DTSTART;TZID=Asia/Shanghai:20260101T133000\nRRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR",
+      "command": "python3 intraday_monitor.py --once",
+      "prompt": "现在是午后开盘时段。请执行 `python3 intraday_monitor.py --once`。有操作则 1-3 行告知，无操作短句说明。如实报告。"
+    },
+    {
+      "id": "intraday_1400",
+      "title": "A股模拟盘下午盘中检查",
+      "cron": "0 14 * * 1-5",
+      "rrule": "DTSTART;TZID=Asia/Shanghai:20260101T140000\nRRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR",
+      "command": "python3 intraday_monitor.py --once",
+      "prompt": "现在是下午盘中时段。请执行 `python3 intraday_monitor.py --once`。有操作则 1-3 行简报，无操作短句说明。"
+    },
+    {
+      "id": "intraday_1430",
+      "title": "A股模拟盘尾盘检查",
+      "cron": "30 14 * * 1-5",
+      "rrule": "DTSTART;TZID=Asia/Shanghai:20260101T143000\nRRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR",
+      "command": "python3 intraday_monitor.py --once",
+      "prompt": "现在是收盘前约 30 分钟的尾盘监控点。请执行 `python3 intraday_monitor.py --once`。有操作则告知尾盘已执行的操作；若无需操作（准备持有到收盘）短句说明。如实报告。"
+    },
+    {
+      "id": "digest",
+      "title": "A股模拟盘收盘日结",
+      "cron": "35 15 * * 1-5",
+      "rrule": "DTSTART;TZID=Asia/Shanghai:20260101T153500\nRRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR",
+      "command": "python3 daily_digest.py",
+      "prompt": "现在已收盘。请在部署目录执行 `python3 daily_digest.py`（它会先按收盘价做收盘调仓，再结算当日净值并生成日报）。然后读取 reports/report_latest.md，汇报：总资产与当日盈亏、今日成交明细（务必读 data/journal_<date>.jsonl 与 portfolio.json 的 trades 全量成交，不要只看某一次轮询输出）、持仓表现、以及当天的复盘与可优化点。如实汇报，不承诺收益。"
+    },
+    {
+      "id": "weekly",
+      "title": "A股模拟盘周度复盘",
+      "cron": "0 10 * * 6",
+      "rrule": "DTSTART;TZID=Asia/Shanghai:20260103T100000\nRRULE:FREQ=WEEKLY;BYDAY=SA",
+      "command": "python3 daily_ops.py weekly",
+      "prompt": "现在是周六。请在部署目录执行 `python3 daily_ops.py weekly`，然后读取 weekly_latest.md，汇报本周净值变化、成交统计与下周关注点。如实汇报。"
+    }
+  ]
+}

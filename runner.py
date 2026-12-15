@@ -1,0 +1,135 @@
+"""收盘调仓（15:35 与日结配合执行，按当日收盘价成交）。
+
+纪律：
+- 同一交易日已卖出的标的当日不再买回（sold_today），避免同日往返空耗手续费。
+- 卖出优先砍"浮亏且明显跑输指数"的持仓；买入只买"涨幅靠前且量能配合"的标的。
+- 总仓位不越过 MAX_POSITION_PCT，持仓数不越过 MAX_POSITIONS。
+"""
+import os
+import sys
+import datetime as dt
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+from data_fetch import get_quotes, get_index_quote
+from portfolio import Portfolio, portfolio_lock
+from reasoning import record as record_reason, log_work
+from universe import UNIVERSE, TACTICAL
+import intraday as intra
+from intraday import (PORTFOLIO_PATH, MAX_POSITION_PCT, MAX_POSITIONS,
+                      SINGLE_MAX_PCT, log_journal)
+from config import CFG
+
+WATCH = [c for c, _ in (UNIVERSE + TACTICAL)]
+
+_C = CFG.close
+WEAK_UNDERPERF = _C["weak_underperf"]        # 跑输指数超过该百分点视为弱势
+SELL_WEAK_MIN_LOSS = _C["sell_weak_min_loss"]  # 弱势且浮亏超过该阈值才砍
+BUY_TOP_N = int(_C["buy_top_n"])               # 收盘最多新开几只
+
+
+def close_rebalance(pf, date, prices, qmap):
+    """返回 (actions, notes)。在锁内调用。"""
+    acts = []
+    notes = []
+
+    idx = get_index_quote("000001", "sh") or {}
+    idx_chg = idx.get("chg_pct")
+
+    # ---- 1) 卖出：浮亏 + 跑输大盘
+    sold_today = pf.sold_today(date)
+    for code in list(pf.positions.keys()):
+        q = qmap.get(code)
+        if not q or not q.get("chg_pct"):
+            continue
+        pos = pf.positions[code]
+        px = q["price"]
+        cost = pos.get("avg_cost") or 0
+        if not cost:
+            continue
+        pc = px / cost - 1
+        under = (idx_chg - q["chg_pct"]) if idx_chg is not None else 0
+        if pc <= SELL_WEAK_MIN_LOSS and under >= WEAK_UNDERPERF:
+            t = pf.sell(code, pos["name"], date, px,
+                        note=f"收盘调出：浮亏{pc*100:.1f}% 跑输指数{under:.1f}pct")
+            if t:
+                acts.append(t)
+                notes.append(f"卖出 {pos['name']}({code}) {t['shares']}股 @{px:.2f}")
+                log_journal(date, {"ts": dt.datetime.now().isoformat(timespec="seconds"),
+                                   "code": code, "name": pos["name"], "side": "SELL",
+                                   "price": px, "reason": "close_weak",
+                                   "pnl_pct": round(pc, 4)})
+                log_work(f"收盘调出卖出 {pos['name']}({code}) @{px:.2f}", code=code,
+                         side="SELL", reason="close_weak", pnl_pct=round(pc * 100, 2))
+                record_reason("close", f"收盘调出弱势持仓 {pos['name']}({code})",
+                              detail=(f"当日浮亏 {pc*100:.2f}%，跑输上证 {under:.1f} 个百分点"
+                                      f"（上证 {idx_chg:+.2f}% vs 个股 {q['chg_pct']:+.2f}%）。"
+                                      f"持仓相对强度持续走弱，收盘调出以释放额度。"),
+                              facts=[("浮亏", f"{pc*100:.2f}%"), ("个股涨幅", f"{q['chg_pct']:+.2f}%"),
+                                     ("上证", f"{idx_chg:+.2f}%")],
+                              action=f"卖出 {t['shares']} 股 @{px:.2f}", action_type="sell",
+                              code=code, name=pos["name"], price=px)
+
+    # ---- 2) 买入：当日强势 + 量能配合，且不是今日已卖出
+    if len(pf.positions) < MAX_POSITIONS:
+        total = pf.total_assets(prices)
+        room = total * MAX_POSITION_PCT - pf.market_value(prices)
+        cands = []
+        for code, name in UNIVERSE + TACTICAL:
+            if code in pf.positions or code in pf.sold_today(date):
+                continue
+            q = qmap.get(code)
+            if not q or not q.get("chg_pct"):
+                continue
+            if q["chg_pct"] < 1.5:
+                continue
+            vr = q.get("vol_ratio")
+            if vr is not None and vr < 1.2:
+                continue
+            cands.append((code, name, q["price"], q["chg_pct"], vr or 0))
+        cands.sort(key=lambda x: (-x[3], -x[4]))
+        for code, name, px, chg, vr in cands[:BUY_TOP_N]:
+            per = min(room, pf.cash, total * SINGLE_MAX_PCT)
+            shares = int(per / px // 100 * 100)
+            if shares < 100:
+                break
+            t = pf.buy(code, name, date, px, shares, note=f"收盘调入：涨{chg:.1f}%")
+            if t:
+                acts.append(t)
+                room -= t["amount"]
+                notes.append(f"买入 {name}({code}) {shares}股 @{px:.2f}")
+                log_journal(date, {"ts": dt.datetime.now().isoformat(timespec="seconds"),
+                                   "code": code, "name": name, "side": "BUY",
+                                   "price": px, "reason": "close_strong", "chg_pct": round(chg, 2)})
+                log_work(f"收盘调入买入 {name}({code}) {shares}股 @{px:.2f}", code=code,
+                         side="BUY", reason="close_strong")
+                record_reason("close", f"收盘调入强势标的 {name}({code})",
+                              detail=(f"当日涨幅 +{chg:.2f}%，量比 {vr:.2f}，"
+                                      f"在自选池中强度靠前。收盘调入以跟随相对强势，"
+                                      f"仓位仍受 {MAX_POSITION_PCT*100:.0f}% 上限约束。"),
+                              facts=[("涨幅", f"+{chg:.2f}%"), ("量比", f"{vr:.2f}"),
+                                     ("当前持仓数", str(len(pf.positions)))],
+                              action=f"买入 {shares} 股 @{px:.2f}", action_type="buy",
+                              code=code, name=name, price=px)
+    return acts, notes
+
+
+def run(pf=None, date=None):
+    pf = pf or Portfolio(PORTFOLIO_PATH)
+    date = date or dt.date.today().isoformat()
+    with portfolio_lock(pf.path) as locked:
+        if locked:
+            pf.reload()
+        qs = get_quotes(WATCH)
+        qmap = {x["code"]: x for x in qs if x and x.get("price")}
+        prices = {c: q["price"] for c, q in qmap.items()}
+        acts, notes = close_rebalance(pf, date, prices, qmap)
+        pf.save()
+    return acts, notes, prices
+
+
+if __name__ == "__main__":
+    a, n, _ = run()
+    print(f"收盘调仓完成，{len(a)} 笔")
+    for x in n:
+        print(" -", x)

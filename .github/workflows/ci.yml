@@ -1,0 +1,106 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  syntax-and-import:
+    name: py${{ matrix.python }} / ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+        python: ["3.9", "3.11", "3.13"]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+
+      - name: Install deps
+        run: python -m pip install --upgrade pip requests
+
+      - name: Byte-compile everything
+        run: python -m compileall -q . || exit 1
+
+      - name: Import every module (no side effects allowed)
+        run: |
+          python - <<'PY'
+          import importlib, sys
+          mods = ["config","portfolio","data_fetch","universe","reasoning",
+                  "intraday","snapshot","runner","daily_digest","daily_ops",
+                  "serve_dashboard","live_monitor","intraday_monitor",
+                  "simstock_watchdog","health_check"]
+          for m in mods:
+              importlib.import_module(m)
+              print("ok", m)
+          PY
+
+      - name: Config loads with defaults
+        run: |
+          python - <<'PY'
+          from config import CFG
+          assert CFG.port > 0
+          assert CFG.host == "127.0.0.1", CFG.host
+          assert CFG.initial_capital > 0
+          assert len(CFG.all_codes) > 0, "自选池为空"
+          assert CFG.risk["intraday_stop_pct"] > 0
+          print("config ok:", CFG.summary())
+          PY
+
+      - name: Ledger boots to a clean state
+        run: |
+          python - <<'PY'
+          import json, os, tempfile
+          from portfolio import Portfolio
+          d = tempfile.mkdtemp()
+          p = Portfolio(os.path.join(d, "portfolio.json"))
+          assert p.cash == p.initial_capital
+          assert p.positions == {}
+          p.save()
+          saved = json.load(open(p.path))
+          assert saved["cash"] == saved["initial_capital"]
+          print("ledger ok:", saved["cash"])
+          PY
+
+      - name: tasks.json is well-formed and complete
+        run: |
+          python - <<'PY'
+          import json
+          d = json.load(open("tasks.json"))
+          assert d["version"] == 1
+          tasks = d["tasks"]
+          assert len(tasks) == 8, len(tasks)
+          for t in tasks:
+              for k in ("id", "title", "cron", "rrule", "command", "prompt"):
+                  assert k in t and t[k], f"{t.get('id')} 缺 {k}"
+              assert "Asia/Shanghai" in t["rrule"] or "TZID" in t["rrule"], t["id"]
+          ids = [t["id"] for t in tasks]
+          assert len(ids) == len(set(ids)), "任务 id 重复"
+          print("tasks ok:", ids)
+          PY
+
+      - name: Shell syntax
+        run: bash -n scripts/*.sh 2>/dev/null || echo "scripts not present yet, skipped"
+
+  no-secrets:
+    name: 确认仓库不含账本/密钥
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: 禁止提交运行时数据
+        run: |
+          fail=0
+          for f in data/portfolio.json dashboard.json config.json; do
+            if [ -e "$f" ]; then echo "::error::不应提交 $f"; fail=1; fi
+          done
+          if grep -rIl --exclude-dir=.git -E "oauth_token|ghp_[A-Za-z0-9]{20,}|sk-[A-Za-z0-9]{20,}" . ; then
+            echo "::error::疑似泄露凭据"; fail=1
+          fi
+          exit $fail

@@ -1,0 +1,149 @@
+"""盘前早报 / 周度复盘（daily_ops.py premarket | weekly）。
+
+盘前口径注意：09:15 集合竞价前行情源通常回报昨收价，涨跌幅会显示 0.00%，
+这不是"平盘"，而是"还没有价格"。早报里必须如实说明，不能把昨收当今日走势。
+"""
+import os
+import sys
+import datetime as dt
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+from data_fetch import get_quotes, get_index_quotes
+from portfolio import Portfolio
+from intraday import PORTFOLIO_PATH, NAV_PATH
+from reasoning import record as record_reason
+from universe import UNIVERSE, TACTICAL
+from config import CFG
+
+BASE = str(CFG.home)
+WATCH = [c for c, _ in (UNIVERSE + TACTICAL)]
+IDX_LABEL = [("sh000001", "上证指数"), ("sz399001", "深证成指"), ("sz399006", "创业板指")]
+
+
+def premarket():
+    pf = Portfolio(PORTFOLIO_PATH)
+    pf.reload()
+    date = dt.date.today().isoformat()
+    qs = get_quotes(WATCH)
+    qmap = {x["code"]: x for x in qs if x and x.get("price")}
+    iq = get_index_quotes()
+
+    up = dn = flat = 0
+    for c in WATCH:
+        q = qmap.get(c)
+        if not q:
+            continue
+        p = q.get("chg_pct")
+        if p is None or abs(p) < 0.005:
+            flat += 1
+        elif p > 0:
+            up += 1
+        else:
+            dn += 1
+
+    prices = {c: q["price"] for c, q in qmap.items()}
+    total = pf.total_assets(prices)
+
+    wk = "一二三四五六日"[dt.date.today().weekday()]
+    L = [f"# 盘前早报 · {date}（周{wk}）", ""]
+    L.append("## 指数/情绪概览（当前快照）")
+    zero_priced = True
+    for mc, label in IDX_LABEL:
+        q = iq.get(mc)
+        if not q:
+            L.append(f"- {label} 数据缺失")
+            continue
+        p = q.get("chg_pct")
+        if p is not None and abs(p) >= 0.005:
+            zero_priced = False
+        L.append(f"- **{label}** {q['price']:.2f}  ({p:+.2f}%)" if p is not None
+                 else f"- **{label}** {q['price']:.2f}  (涨跌幅缺失)")
+    if zero_priced:
+        L.append("")
+        L.append("> 当前处于集合竞价前，行情源回报的是昨收价，涨跌幅 0.00% 表示"
+                 "「尚无今日成交」，不代表平盘。真实多空需开盘后判断。")
+    L.append("")
+
+    L.append(f"## 自选池 {len(WATCH)} 只统计")
+    L.append(f"- 上涨 {up} / 下跌 {dn} / 平 {flat}"
+             + ("（盘前为零价快照，参考价值有限）" if zero_priced else ""))
+    L.append("")
+
+    L.append("## 当前持仓提醒")
+    L.append("- 盘中风控：成本 -4.2% 硬止损（浅区间需连续 2 次确认，跌破 -6% 立即执行）"
+             "／浮盈 +5% 后自当日高点回撤 2.5% 锁盈")
+    L.append(f"- 持仓 {len(pf.positions)} 只，总资产估算 ¥{total:,.0f}")
+    for code, pos in pf.positions.items():
+        px = prices.get(code) or pos.get("last_price") or pos.get("avg_cost") or 0
+        cost = pos.get("avg_cost") or 0
+        pc = (px / cost - 1) * 100 if cost else 0
+        L.append(f"  - {code} {pos['name']} {pos['shares']}股 @成本{cost:.2f} "
+                 f"（现价{px:.2f}，{pc:+.2f}%）")
+    L.append("")
+    L.append("---")
+    L.append(f"> 生成时间 {dt.datetime.now():%Y-%m-%d %H:%M:%S}。盘中 30 秒一轮实时风控，"
+             f"定时点（10:05/10:30/13:30/14:00/14:30）另做一次显式检查。")
+    L.append("> 盘前早报供模拟盘运营参考，非投资建议。")
+
+    body = "\n".join(L)
+    with open(os.path.join(BASE, "premarket_latest.md"), "w") as f:
+        f.write(body)
+    record_reason("premarket", f"盘前早报 {date}",
+                  detail=f"自选池 {up} 涨 / {dn} 跌 / {flat} 平，持仓 {len(pf.positions)} 只。",
+                  facts=[("上涨", str(up)), ("下跌", str(dn)), ("平", str(flat))],
+                  action="生成盘前早报", action_type="none")
+    print(body)
+
+
+def weekly():
+    pf = Portfolio(PORTFOLIO_PATH)
+    pf.reload()
+    today = dt.date.today()
+    days = sorted(pf.daily)
+    week = [d for d in days if (today - dt.date.fromisoformat(d)).days <= 7]
+
+    L = [f"# 周度复盘 · 至 {today.isoformat()}", ""]
+    L.append("## 本周净值")
+    if week:
+        first, last = pf.daily[week[0]], pf.daily[week[-1]]
+        delta = last["total"] - first["total"]
+        L.append(f"- 期初 {week[0]}：¥{first['total']:,.2f}")
+        L.append(f"- 期末 {week[-1]}：¥{last['total']:,.2f}")
+        L.append(f"- 本周变动 {delta:+,.2f}（{delta / first['total'] * 100:+.3f}%）")
+        L.append("")
+        L.append("| 日期 | 总资产 | 当日盈亏 |")
+        L.append("|---|---|---|")
+        for d in week:
+            r = pf.daily[d]
+            L.append(f"| {d} | {r['total']:,.2f} | {r.get('day_pnl', 0):+,.2f} |")
+    else:
+        L.append("- 本周无结算记录。")
+    L.append("")
+
+    wt = [t for t in pf.trades if (today - dt.date.fromisoformat(t["date"])).days <= 7]
+    L.append(f"## 本周成交（{len(wt)} 笔）")
+    if wt:
+        for t in wt:
+            L.append(f"- {t['date']} {t.get('time','')} {t['side']} {t['name']}({t['code']}) "
+                     f"{t['shares']}股 @{t['price']} — {t.get('note','')}")
+    else:
+        L.append("- 本周无成交。")
+    L.append("")
+    L.append("---")
+    L.append("> 纯模拟盘，非投资建议。")
+
+    body = "\n".join(L)
+    with open(os.path.join(BASE, "weekly_latest.md"), "w") as f:
+        f.write(body)
+    record_reason("weekly", f"周度复盘 {today.isoformat()}",
+                  detail=f"本周成交 {len(wt)} 笔。", action="生成周度复盘", action_type="none")
+    print(body)
+
+
+if __name__ == "__main__":
+    cmd = sys.argv[1] if len(sys.argv) > 1 else "premarket"
+    if cmd == "weekly":
+        weekly()
+    else:
+        premarket()

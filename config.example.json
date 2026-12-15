@@ -1,0 +1,57 @@
+{
+  "_comment": "复制为 config.json 后修改。所有字段都可以省略，省略则使用代码内置默认值。环境变量 SIMSTOCK_PORT / SIMSTOCK_HOST / SIMSTOCK_CAPITAL / SIMSTOCK_UNIVERSE 可覆盖对应字段。",
+
+  "host": "127.0.0.1",
+  "port": 8131,
+  "timezone": "Asia/Shanghai",
+  "initial_capital": 1000000,
+  "universe_file": "universes/default.json",
+
+  "fees": {
+    "commission_rate": 0.00025,
+    "commission_min": 5.0,
+    "stamp_tax_rate": 0.0005,
+    "lot": 100
+  },
+
+  "risk": {
+    "intraday_stop_pct": 0.042,
+    "hard_stop_pct": 0.06,
+    "stop_confirm_polls": 2,
+    "trail_trigger_pct": 0.05,
+    "trail_pullback_pct": 0.025,
+    "max_positions": 10,
+    "max_position_pct": 0.65,
+    "single_max_pct": 0.09,
+    "max_add_per_poll": 2,
+    "max_add_daily": 3
+  },
+
+  "breakout": {
+    "move_pct": 0.035,
+    "vol_ratio": 1.5,
+    "weak_market_chg": -0.8,
+    "weak_vol_ratio": 2.5,
+    "weak_move_mult": 1.6
+  },
+
+  "close": {
+    "weak_underperf": 2.0,
+    "sell_weak_min_loss": -0.01,
+    "buy_top_n": 2
+  },
+
+  "schedule": {
+    "session_poll_s": 30,
+    "idle_poll_s": 60,
+    "intraday_poll_s": 300,
+    "watchdog_interval_s": 60,
+    "event_cooldown_s": 600,
+    "news_interval_s": 180
+  },
+
+  "sessions": [
+    ["09:30", "11:30"],
+    ["13:00", "15:00"]
+  ]
+}

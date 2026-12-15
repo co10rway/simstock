@@ -194,18 +194,45 @@ def get_index_quote(code, market="sh"):
 
 
 # ---------------------------------------------------------------- 资金流
-def money_flow(code):
-    """新浪资金流（尽力而为，失败返回 None）。仅作决策辅助，缺失不阻断。"""
+# 新浪那个 MoneyFlow.ssc 接口已经下线（返回空数组，实测 2026-12-15）。
+# 改用东财个股资金流：一次请求给最近一根日线的五档净流入（元）。
+# 接口按单只股票取，8 只持仓就是 8 次请求，所以按代码缓存 30 分钟，
+# 只在盘前/日结各跑一遍，绝不放进 30 秒的风控轮询里。
+MONEY_FLOW_TTL = 1800
+_FLOW_CACHE = {}
+EM_FFLOW = "https://push2.eastmoney.com/api/qt/stock/fflow/kline/get"
+
+
+def money_flow(code, force=False):
+    """个股当日五档资金净流入（单位：元）。失败返回 None，调用方必须容忍缺失。"""
+    code = str(code)[-6:]
+    now = time.time()
+    hit = _FLOW_CACHE.get(code)
+    if not force and hit and now - hit[0] < MONEY_FLOW_TTL:
+        return hit[1]
+
+    secid = f"{1 if market_of(code) == 'sh' else 0}.{code}"
+    params = {"lmt": 1, "klt": 101, "secid": secid,
+              "fields1": "f1,f2,f3,f7",
+              "fields2": "f51,f52,f53,f54,f55,f56"}
+    out = None
     try:
-        url = ("https://vip.stock.finance.sina.com.cn/quotes_service/api/json_v2.php/"
-               f"MoneyFlow.ssc?sctyp=fundflow&daima={full_code(code)}")
-        r = requests.get(url, headers=UA, timeout=8)
-        j = r.json()
-        if isinstance(j, list) and j:
-            return j[0]
+        r = requests.get(EM_FFLOW, params=params,
+                         headers={**UA, "Referer": "https://quote.eastmoney.com/"}, timeout=8)
+        data = (r.json() or {}).get("data") or {}
+        klines = data.get("klines") or []
+        if klines:
+            p = str(klines[-1]).split(",")
+            if len(p) >= 6:
+                f = lambda i: _f(p[i])
+                out = {"code": code, "date": p[0], "name": data.get("name"),
+                       "main": f(1), "small": f(2), "mid": f(3),
+                       "big": f(4), "super": f(5), "src": "eastmoney"}
     except Exception:
-        pass
-    return None
+        out = None
+    if out:
+        _FLOW_CACHE[code] = (now, out)
+    return out
 
 
 # ---------------------------------------------------------------- 大盘广度

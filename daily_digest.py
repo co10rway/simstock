@@ -215,10 +215,20 @@ def main():
         build_dashboard(pf, prices=prices, quotes=qs)
     except Exception:
         pass
+    # 留痕带上当日市场背景：只有总资产和盈亏，事后无法判断「今天该不该出手」
+    close_facts = [("总资产", f"{rec['total']:.2f}"), ("当日盈亏", f"{rec['day_pnl']:+.2f}"),
+                   ("成交笔数", str(len([t for t in pf.trades if t.get('date') == date])))]
+    br_close = market_breadth()
+    if br_close:
+        close_facts += [("全A涨跌比", str(br_close["ratio"])),
+                        ("全A中位数", f"{br_close['median']:+.2f}%"),
+                        ("广度快照", "过期 " + br_close["ts"] if br_close.get("stale") else br_close["ts"])]
+    news_close = market_news(limit=3)
+    if news_close:
+        close_facts.append(("首条要闻", news_close[0]["text"][:60]))
     record_reason("close", f"收盘日结 {date}",
                   detail=f"当日结算完成：总资产 {rec['total']:.2f}，当日盈亏 {rec['day_pnl']:+.2f}。",
-                  facts=[("总资产", f"{rec['total']:.2f}"), ("当日盈亏", f"{rec['day_pnl']:+.2f}"),
-                         ("成交笔数", str(len([t for t in pf.trades if t.get('date') == date])))],
+                  facts=close_facts,
                   action="日结", action_type="none")
 
     print(body[:1200])

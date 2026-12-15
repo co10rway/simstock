@@ -102,7 +102,24 @@ def is_running(name, script, use_pid):
 
 def main():
     os.makedirs(os.path.join(BASE, "data"), exist_ok=True)
-    log("看门狗启动")
+    # 单实例保护：历史上日志里出现过同一秒两条「看门狗启动」，说明曾同时
+    # 跑过两个实例；两个看门狗会重复拉起同一批服务，互相打架。
+    lock = os.path.join(BASE, "data", "watchdog.lock")
+    try:
+        if os.path.exists(lock):
+            try:
+                other = int(open(lock).read().strip())
+                if other != os.getpid():
+                    os.kill(other, 0)
+                    log(f"已有看门狗在跑（pid {other}），本进程退出")
+                    return
+            except (ValueError, OSError):
+                pass
+        open(lock, "w").write(str(os.getpid()))
+    except Exception:
+        pass
+
+    log(f"看门狗启动（pid {os.getpid()}）")
     while True:
         for name, script, use_pid in SERVICES:
             if is_running(name, script, use_pid):

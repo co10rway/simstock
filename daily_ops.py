@@ -9,7 +9,8 @@ import datetime as dt
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from data_fetch import get_quotes, get_index_quotes, market_breadth, market_news
+from data_fetch import (get_quotes, get_index_quotes, market_breadth, market_news,
+                        money_flow)
 from portfolio import Portfolio
 from intraday import PORTFOLIO_PATH, NAV_PATH
 from reasoning import record as record_reason
@@ -19,6 +20,25 @@ from config import CFG
 BASE = str(CFG.home)
 WATCH = [c for c, _ in (UNIVERSE + TACTICAL)]
 IDX_LABEL = [("sh000001", "上证指数"), ("sz399001", "深证成指"), ("sz399006", "创业板指")]
+
+
+def _premarket_facts(up, dn, flat, br, news, flow_rows):
+    """盘前留痕的事实清单：自选池 + 全市场广度 + 要闻 + 主力资金。"""
+    facts = [("上涨", str(up)), ("下跌", str(dn)), ("平", str(flat))]
+    if br:
+        facts += [("全A涨跌比", str(br["ratio"])),
+                  ("全A中位数", f"{br['median']:+.2f}%"),
+                  ("涨跌停式", f"{br['limit_up']}/{br['limit_down']}"),
+                  ("广度快照", "过期 " + br["ts"] if br.get("stale") else br["ts"])]
+    if news:
+        facts.append(("要闻条数", str(len(news))))
+        facts.append(("首条要闻", news[0]["text"][:60]))
+    if flow_rows:
+        worst = min(flow_rows)
+        best = max(flow_rows)
+        facts += [("主力净流出最多", f"{worst[2]} {worst[0]/1e4:+.0f}万"),
+                  ("主力净流入最多", f"{best[2]} {best[0]/1e4:+.0f}万")]
+    return facts
 
 
 def premarket():
@@ -118,6 +138,33 @@ def premarket():
         L.append(f"  - {code} {pos['name']} {pos['shares']}股 @成本{cost:.2f} "
                  f"（现价{px:.2f}，{pc:+.2f}%）")
     L.append("")
+
+    # 持仓资金流：价格只说明结果，主力/散户谁在买才说明筹码在往谁手里走。
+    # 东财按单只股票取，持仓数 = 请求数，故只在盘前跑一次并缓存 30 分钟。
+    flow_rows = []
+    for code, pos in pf.positions.items():
+        f = money_flow(code)
+        if not f or f.get("main") is None:
+            continue
+        amt = (qmap.get(code, {}).get("amount") or 0) * 10000   # 腾讯 amount 单位万元
+        pct = (f["main"] / amt * 100) if amt else None
+        flow_rows.append((f["main"], code, pos["name"], pct, f.get("super")))
+    L.append("## 持仓资金流（当日主力净流入）")
+    if not flow_rows:
+        L.append("- 数据缺失（东财资金流不可用），今日不看筹码结构，仅按价格规则执行")
+    else:
+        flow_rows.sort(reverse=True)
+        for main, code, name, pct, sup in flow_rows:
+            tail = f"，占成交额 {pct:+.1f}%" if pct is not None else ""
+            sup_txt = f"，超大单 {sup/1e4:+.0f} 万" if sup is not None else ""
+            L.append(f"- {name}({code}) 主力 {main/1e4:+.0f} 万{tail}{sup_txt}")
+        outflow = [r for r in flow_rows if r[0] < 0]
+        if outflow:
+            L.append(f"- 口径提示：主力（大单+超大单）净流入为负 = 大资金在卖；"
+                     f"今日 {len(outflow)}/{len(flow_rows)} 只主力净流出，"
+                     "若同时小单净流入放大，说明是散户在接盘")
+    L.append("")
+
     L.append("---")
     L.append(f"> 生成时间 {dt.datetime.now():%Y-%m-%d %H:%M:%S}。盘中 30 秒一轮实时风控，"
              f"定时点（10:05/10:30/13:30/14:00/14:30）另做一次显式检查。")
@@ -128,7 +175,7 @@ def premarket():
         f.write(body)
     record_reason("premarket", f"盘前早报 {date}",
                   detail=f"自选池 {up} 涨 / {dn} 跌 / {flat} 平，持仓 {len(pf.positions)} 只。",
-                  facts=[("上涨", str(up)), ("下跌", str(dn)), ("平", str(flat))],
+                  facts=_premarket_facts(up, dn, flat, br, news, flow_rows),
                   action="生成盘前早报", action_type="none")
     print(body)
 

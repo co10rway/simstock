@@ -35,7 +35,7 @@ command -v curl
 
 ```bash
 # 1) 克隆
-git clone <repo-url> ~/simstock && cd ~/simstock
+git clone https://github.com/co10rway/simstock.git ~/simstock && cd ~/simstock
 
 # 2) 一键部署（幂等，可重复跑；重复跑不会重置账户）
 bash scripts/deploy.sh --yes

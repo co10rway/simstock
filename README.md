@@ -16,11 +16,11 @@
 
 这个项目是**为 agent 部署而设计**的。你不需要读代码、不需要一步步跟着装——把仓库地址丢给 agent 就行：
 
-> 「从 `<repo-url>` 下载并部署 simstock」
+> 「从 `https://github.com/co10rway/simstock.git` 下载并部署 simstock」
 
 或者：
 
-> 「clone `<repo-url>` 然后按 AGENTS.md 部署」
+> 「clone `https://github.com/co10rway/simstock.git` 然后按 AGENTS.md 部署」
 
 agent 会读仓库根目录的 [`AGENTS.md`](AGENTS.md)，然后自己完成：
 
@@ -41,7 +41,7 @@ agent 会读仓库根目录的 [`AGENTS.md`](AGENTS.md)，然后自己完成：
 ## 手动安装（三行）
 
 ```bash
-git clone <repo-url> ~/simstock && cd ~/simstock
+git clone https://github.com/co10rway/simstock.git ~/simstock && cd ~/simstock
 bash scripts/deploy.sh --yes
 open http://127.0.0.1:8131/dashboard.html      # Linux 用 xdg-open
 ```

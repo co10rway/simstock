@@ -52,7 +52,7 @@
 ### 2.2 拉取代码
 
 ```bash
-git clone <repo-url> "$HOME"
+git clone https://github.com/co10rway/simstock.git "$HOME"
 ```
 
 如果 `$HOME` 已存在且非空：

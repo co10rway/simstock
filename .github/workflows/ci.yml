@@ -1,9 +1,11 @@
 name: CI
 
 on:
-  push:
-    branches: [main]
-  pull_request:
+  # 开发期：只保留手动触发，避免私有仓库把 Actions 额度烧在草稿提交上。
+  # 功能齐了把下面两行注释放开、删掉本段说明即可恢复「push 即跑」。
+  # push:
+  #   branches: [main]
+  # pull_request:
   workflow_dispatch:
 
 jobs:

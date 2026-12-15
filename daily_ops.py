@@ -10,7 +10,7 @@ import datetime as dt
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from data_fetch import (get_quotes, get_index_quotes, market_breadth, market_news,
-                        money_flow)
+                        money_flow, breadth_rows)
 from portfolio import Portfolio
 from intraday import PORTFOLIO_PATH, NAV_PATH
 from reasoning import record as record_reason
@@ -26,10 +26,12 @@ def _premarket_facts(up, dn, flat, br, news, flow_rows):
     """盘前留痕的事实清单：自选池 + 全市场广度 + 要闻 + 主力资金。"""
     facts = [("上涨", str(up)), ("下跌", str(dn)), ("平", str(flat))]
     if br:
-        facts += [("全A涨跌比", str(br["ratio"])),
-                  ("全A中位数", f"{br['median']:+.2f}%"),
-                  ("涨跌停式", f"{br['limit_up']}/{br['limit_down']}"),
-                  ("广度快照", "过期 " + br["ts"] if br.get("stale") else br["ts"])]
+        facts.append(("全A涨跌比", str(br.get("ratio"))))
+        if br.get("median") is not None:      # 逐页被限流时中位数拿不到，不能硬格式化
+            facts.append(("全A中位数", f"{br['median']:+.2f}%"))
+        if br.get("limit_up") is not None:
+            facts.append(("涨跌停式", f"{br['limit_up']}/{br.get('limit_down')}"))
+        facts.append(("广度快照", "过期 " + br["ts"] if br.get("stale") else br["ts"]))
     if news:
         facts.append(("要闻条数", str(len(news))))
         facts.append(("首条要闻", news[0]["text"][:60]))
@@ -97,13 +99,8 @@ def premarket():
     if not br:
         L.append("- 数据缺失（东财接口不可用且无历史快照），今日判断退回指数与自选池口径")
     else:
-        head = "- " if not br.get("stale") else "- ⚠ 已过期快照，仅供参考："
-        L.append(f"- 上涨 {br['up']} / 下跌 {br['down']} / 平 {br['flat']}"
-                 f"（共 {br['total']} 只，涨跌比 {br['ratio']}）")
-        L.append(f"- 涨幅≥9.9% {br['limit_up']} 只 ／ 跌幅≤-9.9% {br['limit_down']} 只；"
-                 f"涨≥3% {br['up3']} 只 ／ 跌≤-3% {br['down3']} 只")
-        L.append(f"{head}全市场涨跌幅中位数 {br['median']:+.2f}%（快照 {br['ts']}）")
-        ratio = br["ratio"] or 0
+        L.extend(f"- {row}" for row in breadth_rows(br))
+        ratio = br.get("ratio") or 0
         if ratio and ratio < 0.8:
             L.append(f"- 判读：涨跌比 {ratio} < 0.8，赚钱效应偏弱，今日以控仓与减仓为主，"
                      "不追高加仓")

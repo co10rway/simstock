@@ -11,7 +11,8 @@ import datetime as dt
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from data_fetch import get_quotes, get_index_quote, market_breadth, market_news
+from data_fetch import (get_quotes, get_index_quote, market_breadth, market_news,
+                        breadth_rows)
 from portfolio import Portfolio
 from runner import run as close_rebalance
 from intraday import (PORTFOLIO_PATH, NAV_PATH, read_journal, log_journal)
@@ -59,17 +60,12 @@ def build_report(pf, date, prices, notes, acts, idx_txt):
     L.append("")
 
     # ---- 市场广度：给「今天为什么这么做」一个可核对的市场背景
-    br = market_breadth()
+    br = market_breadth(detail=True)
     L.append("## 市场广度（全 A）")
     if not br:
         L.append("- 数据缺失（东财接口不可用且无历史快照），当日结论仅基于指数与个股")
     else:
-        stale = f"（⚠ 过期快照 {br['ts']}）" if br.get("stale") else f"（快照 {br['ts']}）"
-        L.append(f"- 上涨 {br['up']} / 下跌 {br['down']} / 平 {br['flat']}"
-                 f"（共 {br['total']} 只，涨跌比 {br['ratio']}）{stale}")
-        L.append(f"- 涨幅≥9.9% {br['limit_up']} 只 ／ 跌幅≤-9.9% {br['limit_down']} 只；"
-                 f"涨≥3% {br['up3']} 只 ／ 跌≤-3% {br['down3']} 只")
-        L.append(f"- 全市场涨跌幅中位数 {br['median']:+.2f}%")
+        L.extend(f"- {row}" for row in breadth_rows(br))
     L.append("")
 
     # ---- 当日要闻：给复盘一个外部变量视角，只陈述快讯原文，不编因果
@@ -218,11 +214,14 @@ def main():
     # 留痕带上当日市场背景：只有总资产和盈亏，事后无法判断「今天该不该出手」
     close_facts = [("总资产", f"{rec['total']:.2f}"), ("当日盈亏", f"{rec['day_pnl']:+.2f}"),
                    ("成交笔数", str(len([t for t in pf.trades if t.get('date') == date])))]
-    br_close = market_breadth()
+    br_close = market_breadth(detail=True)
     if br_close:
-        close_facts += [("全A涨跌比", str(br_close["ratio"])),
-                        ("全A中位数", f"{br_close['median']:+.2f}%"),
-                        ("广度快照", "过期 " + br_close["ts"] if br_close.get("stale") else br_close["ts"])]
+        close_facts.append(("全A涨跌比", str(br_close.get("ratio"))))
+        if br_close.get("median") is not None:
+            close_facts.append(("全A中位数", f"{br_close['median']:+.2f}%"))
+        if br_close.get("limit_up") is not None:
+            close_facts.append(("涨跌停式", f"{br_close['limit_up']}/{br_close.get('limit_down')}"))
+        close_facts.append(("广度快照", "过期 " + br_close["ts"] if br_close.get("stale") else br_close["ts"]))
     news_close = market_news(limit=3)
     if news_close:
         close_facts.append(("首条要闻", news_close[0]["text"][:60]))

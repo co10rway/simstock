@@ -249,20 +249,27 @@ EM_FS = "m:0+t:6,m:0+t:80,m:1+t:2,m:1+t:23"   # 沪深主板+创业板+科创板
 BREADTH_TTL = 1800
 BREADTH_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                             "data", "breadth_latest.json")
-_BREADTH_CACHE = {"ts": 0.0, "data": None}
+# 东财有多个等价域名，单个被限流时换一个往往立刻可用（实测 push2 连不上时
+# 82.push2 / push2delay 仍正常）。轮着试比死守一个域名稳。
+EM_HOSTS = ("push2", "82.push2", "push2delay")
+_BREADTH_STATE = {"fast": (0.0, None), "detail": (0.0, None)}
 
 
 def _em_page(pn):
     params = {"pn": pn, "pz": 100, "po": 1, "np": 1, "fltt": 2, "invt": 2,
               "fid": "f3", "fs": EM_FS, "fields": "f3"}
-    for attempt in range(2):
+    # 逐页接口与 ulist 是不同 path，限流可能只打在其中一个上，
+    # 所以分页同样轮换域名，而不是死守 push2。
+    for host in EM_HOSTS:
         try:
-            r = requests.get(EM_CLIST, params=params, headers=UA, timeout=8)
+            r = requests.get(f"https://{host}.eastmoney.com/api/qt/clist/get",
+                             params=params, headers=UA, timeout=8)
             data = (r.json() or {}).get("data") or {}
-            return data.get("total") or 0, [x.get("f3") for x in (data.get("diff") or [])]
+            total = data.get("total") or 0
+            if total:
+                return total, [x.get("f3") for x in (data.get("diff") or [])]
         except Exception:
-            if attempt == 0:
-                time.sleep(1.5)
+            time.sleep(0.5)
     return 0, []
 
 
@@ -284,57 +291,40 @@ def _save_breadth_snapshot(data):
         pass
 
 
-def _fallback_breadth(now):
+def _fallback_breadth():
     """接口不可用时退回最近一次有效快照，并打上 stale 标记。"""
     snap = _load_breadth_snapshot()
     if not snap:
         return None
     snap = dict(snap)
     snap["stale"] = True
-    _BREADTH_CACHE.update({"ts": now, "data": snap})
     return snap
 
 
-def market_breadth(force=False):
-    """全市场涨跌家数/涨跌停/中位数。失败返回 None，调用方必须能容忍缺失。"""
-    now = time.time()
-    if not force and _BREADTH_CACHE["data"] and now - _BREADTH_CACHE["ts"] < BREADTH_TTL:
-        return _BREADTH_CACHE["data"]
+def breadth_rows(br):
+    """把广度字典渲染成 1-3 行文本；字段为 None 的自动省略，不打印 "None"。
 
-    total, first = _em_page(1)
-    if not total:
-        return _fallback_breadth(now)
-    pages = (total + 99) // 100
-    chunks = [first]
-    if pages > 1:
-        with ThreadPoolExecutor(max_workers=3) as pool:
-            for _, rows in pool.map(_em_page, range(2, pages + 1)):
-                chunks.append(rows)
-
-    vals = [v for rows in chunks for v in rows if isinstance(v, (int, float))]
-    if len(vals) < total * 0.8:          # 抓取显著不全时宁可报缺失，也不给半截结论
-        return _fallback_breadth(now)
-    vals.sort()
-    up = sum(1 for v in vals if v > 0)
-    dn = sum(1 for v in vals if v < 0)
-    flat = len(vals) - up - dn
-    data = {
-        "total": len(vals),
-        "up": up, "down": dn, "flat": flat,
-        # 涨停/跌停按幅度近似：主板 10%、创业/科创 20%、ST 5% 各不同，
-        # 这里给的是「涨幅≥9.9% / ≤-9.9%」的家数，用于感受赚钱效应，不做精确统计
-        "limit_up": sum(1 for v in vals if v >= 9.9),
-        "limit_down": sum(1 for v in vals if v <= -9.9),
-        "up3": sum(1 for v in vals if v >= 3),
-        "down3": sum(1 for v in vals if v <= -3),
-        "median": vals[len(vals) // 2],
-        "ts": time.strftime("%Y-%m-%d %H:%M:%S"),
-    }
-    data["ratio"] = round(up / dn, 2) if dn else None
-    data["stale"] = False
-    _BREADTH_CACHE.update({"ts": now, "data": data})
-    _save_breadth_snapshot(data)
-    return data
+    「快源拿计数、细节靠逐页、逐页挂了退涨跌停池」三条路径返回的字段并不一致，
+    所以渲染必须在数据层收敛，调用方不再各自拼字符串。
+    """
+    if not br:
+        return []
+    when = str(br.get("ts") or "")
+    tag = f"（⚠ 过期快照 {when}）" if br.get("stale") else f"（快照 {when}）"
+    rows = [f"上涨 {br.get('up')} / 下跌 {br.get('down')} / 平 {br.get('flat')}"
+            f"（共 {br.get('total')} 只，涨跌比 {br.get('ratio')}）{tag}"]
+    extra = []
+    if br.get("limit_up") is not None or br.get("limit_down") is not None:
+        extra.append(f"涨停 {br.get('limit_up', '—')} / 跌停 {br.get('limit_down', '—')}")
+    if br.get("up3") is not None:
+        extra.append(f"涨≥3% {br['up3']} / 跌≤-3% {br.get('down3', '—')}")
+    if br.get("median") is not None:
+        extra.append(f"全市场中位数 {br['median']:+.2f}%")
+    if extra:
+        rows.append("；".join(extra))
+    if br.get("detail_source") == "limit_pools":
+        rows.append("说明：逐页统计接口被限流，涨跌超 3% 家数与中位数本次不可用")
+    return rows
 
 
 # ---------------------------------------------------------------- 财经快讯
@@ -424,43 +414,125 @@ def _save_news_snapshot(items):
         pass
 
 
-def market_breadth(force=False):
-    """全市场涨跌家数/涨跌停/中位数。失败返回 None，调用方必须能容忍缺失。"""
-    now = time.time()
-    if not force and _BREADTH_CACHE["data"] and now - _BREADTH_CACHE["ts"] < BREADTH_TTL:
-        return _BREADTH_CACHE["data"]
+def _breadth_counts(force=False):
+    """一次请求拿沪深两市涨跌平家数（f104/f105/f106），三个域名轮着试。
 
+    指数口径的 f104/f105/f106 就是该市场的上涨/下跌/平盘家数，交易所口径
+    与逐页统计基本一致（实测 2049/3077/170 对 2033/3032/154，涨跌比同为 0.67，
+    差额来自 B 股等边界标的）。1 次请求换掉 56 次分页，是这里的主源。
+    """
+    for host in EM_HOSTS:
+        try:
+            r = requests.get(f"https://{host}.eastmoney.com/api/qt/ulist.np/get",
+                             params={"fltt": 2, "secids": "1.000001,0.399001",
+                                     "fields": "f104,f105,f106,f12,f14"},
+                             headers={**UA, "Referer": "https://quote.eastmoney.com/"},
+                             timeout=6)
+            rows = ((r.json() or {}).get("data") or {}).get("diff") or []
+            up = sum(int(x.get("f104") or 0) for x in rows)
+            dn = sum(int(x.get("f105") or 0) for x in rows)
+            fl = sum(int(x.get("f106") or 0) for x in rows)
+            if up + dn + fl <= 0:
+                continue
+            return {"up": up, "down": dn, "flat": fl, "total": up + dn + fl,
+                    "ratio": round(up / dn, 2) if dn else None,
+                    # 这三项只有逐页统计才有；快源给 None，渲染层要能降级
+                    "limit_up": None, "limit_down": None,
+                    "up3": None, "down3": None, "median": None,
+                    "source": f"index_counts@{host}",
+                    "ts": time.strftime("%Y-%m-%d %H:%M:%S")}
+        except Exception:
+            continue
+    return None
+
+
+def _breadth_paged():
+    """逐页统计（约 56 页 / 3 线程）：补涨跌停式家数、涨跌超 3% 家数与中位数。
+
+    只在需要「赚钱效应细节」的场合调用（盘后日结），不进盘前高频路径。
+    """
     total, first = _em_page(1)
     if not total:
-        return _fallback_breadth(now)
+        return None
     pages = (total + 99) // 100
     chunks = [first]
     if pages > 1:
         with ThreadPoolExecutor(max_workers=3) as pool:
             for _, rows in pool.map(_em_page, range(2, pages + 1)):
                 chunks.append(rows)
-
     vals = [v for rows in chunks for v in rows if isinstance(v, (int, float))]
-    if len(vals) < total * 0.8:          # 抓取显著不全时宁可报缺失，也不给半截结论
-        return _fallback_breadth(now)
+    if len(vals) < total * 0.8:      # 抓取显著不全时宁可缺细节，也不给半截结论
+        return None
     vals.sort()
-    up = sum(1 for v in vals if v > 0)
-    dn = sum(1 for v in vals if v < 0)
-    flat = len(vals) - up - dn
-    data = {
-        "total": len(vals),
-        "up": up, "down": dn, "flat": flat,
-        # 涨停/跌停按幅度近似：主板 10%、创业/科创 20%、ST 5% 各不同，
-        # 这里给的是「涨幅≥9.9% / ≤-9.9%」的家数，用于感受赚钱效应，不做精确统计
-        "limit_up": sum(1 for v in vals if v >= 9.9),
-        "limit_down": sum(1 for v in vals if v <= -9.9),
-        "up3": sum(1 for v in vals if v >= 3),
-        "down3": sum(1 for v in vals if v <= -3),
-        "median": vals[len(vals) // 2],
-        "ts": time.strftime("%Y-%m-%d %H:%M:%S"),
-    }
-    data["ratio"] = round(up / dn, 2) if dn else None
-    data["stale"] = False
-    _BREADTH_CACHE.update({"ts": now, "data": data})
-    _save_breadth_snapshot(data)
-    return data
+    return {"limit_up": sum(1 for v in vals if v >= 9.9),
+            "limit_down": sum(1 for v in vals if v <= -9.9),
+            "up3": sum(1 for v in vals if v >= 3),
+            "down3": sum(1 for v in vals if v <= -3),
+            "median": vals[len(vals) // 2],
+            "sample": len(vals)}
+
+
+def _limit_pools():
+    """涨停/跌停家数（push2ex 池接口，2 次请求）。
+
+    逐页 clist 被限流时（实测三个域名都 RemoteDisconnected），这里仍能给出
+    「今天有多少涨停/跌停」，这是判断赚钱效应最直观的两个数。
+    """
+    ut = "7eea3edcaed734bea9cbfc24409ed989"
+    day = dt.date.today().strftime("%Y%m%d")
+    out = {}
+    for ep, key in (("getTopicZTPool", "limit_up"), ("getTopicDTPool", "limit_down")):
+        try:
+            r = requests.get(f"https://push2ex.eastmoney.com/{ep}",
+                             params={"ut": ut, "dpt": "wz.ztzt", "Pageindex": 0,
+                                     "pagesize": 200, "sort": "fbt:asc", "date": day},
+                             headers={**UA, "Referer": "https://quote.eastmoney.com/"},
+                             timeout=6)
+            tc = ((r.json() or {}).get("data") or {}).get("tc")
+            if isinstance(tc, int):
+                out[key] = tc
+        except Exception:
+            continue
+    return out or None
+
+
+def _breadth_detail():
+    """细节优先用逐页统计；逐页不可用时退回涨跌停池（家数够用，其余置 None）。"""
+    paged = _breadth_paged()
+    if paged:
+        return paged
+    pools = _limit_pools()
+    if pools:
+        return {"limit_up": pools.get("limit_up"), "limit_down": pools.get("limit_down"),
+                "up3": None, "down3": None, "median": None, "sample": None,
+                "detail_source": "limit_pools"}
+    return None
+
+
+def market_breadth(force=False, detail=False):
+    """全市场广度。detail=True 时额外补涨跌停/涨跌超 3%/中位数（多 56 次请求）。
+
+    返回字段可能为 None（快源给不出细节），调用方必须能降级显示。
+    失败时回退落盘快照并标 stale，绝不编数。
+    """
+    key = "detail" if detail else "fast"
+    ts, cached = _BREADTH_STATE[key]
+    now = time.time()
+    if not force and cached and now - ts < BREADTH_TTL:
+        return cached
+
+    base = _breadth_counts()
+    if not base:
+        snap = _fallback_breadth()
+        if snap:
+            _BREADTH_STATE[key] = (now, snap)
+        return snap
+    if detail:
+        extra = _breadth_detail()
+        if extra:
+            base.update(extra)
+            base["source"] = base["source"] + "+" + str(extra.get("detail_source") or "paged")
+    base["stale"] = False
+    _save_breadth_snapshot(base)
+    _BREADTH_STATE[key] = (now, base)
+    return base

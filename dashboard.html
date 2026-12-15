@@ -202,6 +202,7 @@ td.note{color:var(--muted);max-width:260px;overflow:hidden;text-overflow:ellipsi
     <span class="stamp" id="stamp">等待数据…</span>
   </div>
   <div class="indices" id="indices"></div>
+  <div class="indices" id="breadth" title="全A涨跌家数（东方财富）"></div>
   <div class="status" id="status">
     <span class="dot"></span><span id="statusText">连接中…</span>
   </div>
@@ -262,6 +263,7 @@ td.note{color:var(--muted);max-width:260px;overflow:hidden;text-overflow:ellipsi
     status: document.getElementById('status'),
     statusText: document.getElementById('statusText'),
     indices: document.getElementById('indices'),
+    breadth: document.getElementById('breadth'),
     cards: document.getElementById('cards'),
     posBody: document.getElementById('posBody'),
     posHint: document.getElementById('posHint'),
@@ -375,6 +377,26 @@ td.note{color:var(--muted);max-width:260px;overflow:hidden;text-overflow:ellipsi
       }).join('');
     } else {
       els.indices.innerHTML = '<div class="idx"><span class="nm">指数待更新</span></div>';
+    }
+
+    // 全 A 涨跌家数：指数只反映权重股，广度才说明今天多数股票在涨还是在跌
+    var b = d && d.breadth;
+    if (els.breadth) {
+      if (b && b.total) {
+        var tone = (b.ratio == null) ? 'flat' : (b.ratio >= 1.5 ? 'up' : (b.ratio < 0.8 ? 'down' : 'flat'));
+        var tip = '全A ' + b.total + ' 只 · 涨' + b.up + ' 跌' + b.down + ' 平' + b.flat
+          + ' · 涨停式' + b.limit_up + ' 跌停式' + b.limit_down
+          + ' · 中位数' + num(b.median, 2) + '% · ' + (b.stale ? '过期快照 ' : '') + (b.ts || '');
+        els.breadth.innerHTML = '<div class="idx" title="' + esc(tip) + '">'
+          + '<span class="nm">广度</span>'
+          + '<span class="up">↑' + b.up + '</span>'
+          + '<span class="down">↓' + b.down + '</span>'
+          + '<span class="' + tone + '">' + (b.ratio == null ? '—' : b.ratio) + '</span>'
+          + (b.stale ? '<span class="flat">过期</span>' : '')
+          + '</div>';
+      } else {
+        els.breadth.innerHTML = '';
+      }
     }
     els.stamp.textContent = (d && d.updated) ? ('更新于 ' + d.updated) : '更新时间未知';
   }

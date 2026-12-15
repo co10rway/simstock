@@ -7,7 +7,7 @@ import os
 import json
 import datetime as dt
 
-from data_fetch import get_index_quotes, get_quotes
+from data_fetch import get_index_quotes, get_quotes, market_breadth
 from universe import UNIVERSE, TACTICAL
 from config import CFG
 
@@ -138,6 +138,9 @@ def build(pf, prices=None, names=None, quotes=None, notes="纯模拟盘，非投
     doc = {
         "updated": dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
         "market": market,
+        # 全市场广度：看板顶栏展示，也是「今天该不该进攻」的背景板。
+        # 缺失或过期都不影响其余字段，前端自行降级。
+        "breadth": market_breadth(),
         "account": account,
         "positions": positions,
         "trades_today": trades_today,

@@ -228,6 +228,11 @@ python3 daily_ops.py weekly
 # 只做收盘调仓，不结算
 python3 runner.py
 
+# 备份：立即打一份快照 / 查看已有备份 / 解包恢复
+python3 backup.py
+python3 backup.py --list
+python3 backup.py --restore ~/simstock-backup/simstock_20260101_153500.tar.gz /tmp/restore
+
 # 看板与服务状态
 curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8131/dashboard.html
 lsof -nP -iTCP:8131 -sTCP:LISTEN
@@ -245,6 +250,31 @@ bash scripts/uninstall.sh --home ~/simstock
 ```
 
 日志与数据都在 `data/`，按症状排障见 [`docs/TROUBLESHOOTING.md`](docs/TROUBLESHOOTING.md)。
+
+---
+
+## 备份与恢复
+
+`daily_digest.py` 在日结落盘后自动调用 `backup.py` 打一份快照。
+
+- **位置**：默认 `~/simstock-backup/`，可用 `config.json` 的 `backup.dir` 改。
+  刻意放在部署目录**之外**——代码和账本住在同一个可被一键清空的目录里，
+  备份也放里面就会跟着一起没，那份备份就失去意义了。
+- **保留**：最近 30 份（`backup.keep`），自动清理最旧的。
+- **校验**：打完立刻用 `tarfile` 回读条目数，不一致就报错并删掉坏文件。
+  损坏的备份比没有备份更危险，因为它会让人以为有备份。
+- **内容**：`data/`、`reports/` 与全部代码（排除 `__pycache__`、`.pyc`、`.tmp`、`.lock`）。
+- **失败不影响日结**：备份异常只打印警告，账本此时已经写完。
+
+恢复不是原地覆盖，而是解到指定目录供你核对：
+
+```bash
+python3 backup.py --restore ~/simstock-backup/simstock_20260101_153500.tar.gz /tmp/restore
+# 核对 /tmp/restore/simstock/data/portfolio.json 的 cash
+#   与 nav_history.csv 末行的 total 是否一致
+```
+
+要关掉备份：`config.json` 中 `"backup": {"enabled": false}`（不建议）。
 
 ---
 

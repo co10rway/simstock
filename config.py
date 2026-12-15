@@ -55,6 +55,13 @@ DEFAULTS = {
         "watchdog_interval_s": 60,      # 看门狗检查间隔
         "event_cooldown_s": 600,        # 同类事件去重窗口
     },
+    "backup": {
+        "enabled": True,
+        # 备份目录默认在部署目录之外：代码与账本住在同一个可被一键清空的目录里，
+        # 备份也放里面就会跟着一起没，那这份备份失去意义。
+        "dir": "~/simstock-backup",
+        "keep": 30,                     # 保留最近多少份
+    },
     "sessions": [["09:30", "11:30"], ["13:00", "15:00"]],
 }
 
@@ -158,6 +165,11 @@ class Config:
     @property
     def schedule(self):
         return self.raw["schedule"]
+
+    @property
+    def backup(self):
+        return self.raw.get("backup") or {"enabled": False,
+                                          "dir": "~/simstock-backup", "keep": 30}
 
     @property
     def sessions(self):

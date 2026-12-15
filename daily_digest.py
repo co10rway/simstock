@@ -202,6 +202,15 @@ def main():
     print(f"\n[日结完成] 总资产 ¥{rec['total']:,.2f}  当日 {rec['day_pnl']:+,.2f}"
           f"  日报 reports/report_{date}.md")
 
+    # 日结落盘后立刻做一次快照：账本与代码同处一个目录，必须有目录外的副本。
+    # 备份失败只告警，绝不影响日结结果（账本已经写完了）。
+    if CFG.backup.get("enabled", True):
+        try:
+            import backup
+            backup.run()
+        except Exception as e:
+            print(f"[警告] 日结后备份失败（日结本身已完成，账本未受影响）: {e}")
+
 
 if __name__ == "__main__":
     main()

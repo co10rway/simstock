@@ -53,5 +53,10 @@
       "13:00",
       "15:00"
     ]
-  ]
+  ],
+  "backup": {
+    "enabled": true,
+    "dir": "~/simstock-backup",
+    "keep": 30
+  }
 }

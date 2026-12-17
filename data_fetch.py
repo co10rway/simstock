@@ -200,7 +200,31 @@ def get_index_quote(code, market="sh"):
 # 只在盘前/日结各跑一遍，绝不放进 30 秒的风控轮询里。
 MONEY_FLOW_TTL = 1800
 _FLOW_CACHE = {}
+FLOW_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                         "data", "flow_latest.json")
 EM_FFLOW = "https://push2.eastmoney.com/api/qt/stock/fflow/kline/get"
+# 集合竞价开始后（实测 09:15）实时序列会被清空，但历史日线接口仍有昨日及更早数据
+EM_FFLOW_HIS = "https://push2his.eastmoney.com/api/qt/stock/fflow/daykline/get"
+
+
+def _load_flow_snapshot():
+    try:
+        with open(FLOW_FILE) as f:
+            snap = json.load(f)
+        return snap if isinstance(snap, dict) else {}
+    except Exception:
+        return {}
+
+
+def _save_flow_snapshot(code, item):
+    try:
+        snap = _load_flow_snapshot()
+        snap[code] = item
+        os.makedirs(os.path.dirname(FLOW_FILE), exist_ok=True)
+        with open(FLOW_FILE, "w") as f:
+            json.dump(snap, f, ensure_ascii=False)
+    except Exception:
+        pass
 
 
 def money_flow(code, force=False):
@@ -213,7 +237,7 @@ def money_flow(code, force=False):
 
     secid = f"{1 if market_of(code) == 'sh' else 0}.{code}"
     # 取最近 2 根：盘前当天那根还没生成，退一根用上一交易日的数据，
-    # 否则盘前早报的资金流整段都是「数据缺失」
+    # 否则盘前早报的资金流整段都是「数据缺失」（2026-12-16 09:26 实测过）
     params = {"lmt": 2, "klt": 101, "secid": secid,
               "fields1": "f1,f2,f3,f7",
               "fields2": "f51,f52,f53,f54,f55,f56"}
@@ -234,9 +258,38 @@ def money_flow(code, force=False):
                        "is_prev": p[0] != today}
     except Exception:
         out = None
+    if not out:
+        # 实时序列为空时退到历史日线接口（盘前 09:15 之后必走这条）
+        try:
+            r = requests.get(EM_FFLOW_HIS, params={**params, "lmt": 2},
+                             headers={**UA, "Referer": "https://quote.eastmoney.com/"},
+                             timeout=8)
+            data = (r.json() or {}).get("data") or {}
+            klines = data.get("klines") or []
+            if klines:
+                p = str(klines[-1]).split(",")
+                if len(p) >= 6:
+                    f = lambda i: _f(p[i])
+                    today = dt.date.today().isoformat()
+                    out = {"code": code, "date": p[0], "name": data.get("name"),
+                           "main": f(1), "small": f(2), "mid": f(3),
+                           "big": f(4), "super": f(5), "src": "eastmoney_hist",
+                           "is_prev": p[0] != today}
+        except Exception:
+            out = None
     if out:
+        _save_flow_snapshot(code, out)
         _FLOW_CACHE[code] = (now, out)
-    return out
+        return out
+    # 集合竞价开始后（实测 09:15）东财会把当日序列清空，klines 直接是 []；
+    # 这时用最近一次成功的落盘快照，并如实标 stale，不让早报整段缺失
+    snap = _load_flow_snapshot().get(code)
+    if snap:
+        snap = dict(snap)
+        snap["stale"] = True
+        _FLOW_CACHE[code] = (now, snap)
+        return snap
+    return None
 
 
 # ---------------------------------------------------------------- 大盘广度
@@ -328,6 +381,9 @@ def breadth_rows(br):
         rows.append("；".join(extra))
     if br.get("detail_source") == "limit_pools":
         rows.append("说明：逐页统计接口被限流，涨跌超 3% 家数与中位数本次不可用")
+    elif br.get("detail_source") == "sina_paged":
+        rows.append("说明：东财逐页接口被限流，改用新浪全 A 分页；涨跌停按涨幅≥9.9% 近似，"
+                    "与东财涨跌停池口径略有差异（今日 70 vs 48）")
     return rows
 
 
@@ -450,13 +506,23 @@ def _breadth_counts(force=False):
     return None
 
 
+# 东财 clist 被限流时每次重试都要等满超时（3 域名 × 8s ≈ 24s），
+# 记一个冷却窗口，冷却期内直接跳过，改走备用源。
+EM_CLIST_COOLDOWN = 900
+_EM_CLIST_DOWN_UNTIL = 0.0
+
+
 def _breadth_paged():
     """逐页统计（约 56 页 / 3 线程）：补涨跌停式家数、涨跌超 3% 家数与中位数。
 
     只在需要「赚钱效应细节」的场合调用（盘后日结），不进盘前高频路径。
     """
+    global _EM_CLIST_DOWN_UNTIL
+    if time.time() < _EM_CLIST_DOWN_UNTIL:
+        return None
     total, first = _em_page(1)
     if not total:
+        _EM_CLIST_DOWN_UNTIL = time.time() + EM_CLIST_COOLDOWN
         return None
     pages = (total + 99) // 100
     chunks = [first]
@@ -500,11 +566,72 @@ def _limit_pools():
     return out or None
 
 
+SINA_HQ_NODE = "https://vip.stock.finance.sina.com.cn/quotes_service/api/json_v2.php"
+SINA_NODE = "hs_a"
+
+
+def _sina_page(page, num=100):
+    """新浪全 A 分页（100 行/页），返回 changepercent 列表。"""
+    try:
+        r = requests.get(f"{SINA_HQ_NODE}/Market_Center.getHQNodeData",
+                         params={"page": page, "num": num, "sort": "changepercent",
+                                 "asc": 0, "node": SINA_NODE},
+                         headers={**UA, "Referer": "https://finance.sina.com.cn"}, timeout=8)
+        rows = r.json() or []
+        out = []
+        for x in rows:
+            v = x.get("changepercent")
+            if v in (None, ""):
+                continue          # 停牌/无成交，不计入分布
+            try:
+                out.append(float(v))
+            except (TypeError, ValueError):
+                continue
+        return out
+    except Exception:
+        return []
+
+
+def _breadth_detail_sina():
+    """逐页统计的备用源：东财 clist 被限流时改用新浪全 A 分页。
+
+    多花一份请求（约 56 页）换回「涨跌超 3% 家数 + 全市场中位数」这两个
+    判断赚钱效应最实用的数——比只有涨跌停家数的池接口信息量大。
+    """
+    try:
+        r = requests.get(f"{SINA_HQ_NODE}/Market_Center.getHQNodeStockCount",
+                         params={"node": SINA_NODE},
+                         headers={**UA, "Referer": "https://finance.sina.com.cn"}, timeout=8)
+        total = int(str(r.text).strip().strip('"'))
+    except Exception:
+        return None
+    if total <= 0:
+        return None
+    pages = (total + 99) // 100
+    vals = []
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        for chunk in pool.map(_sina_page, range(1, pages + 1)):
+            vals.extend(chunk)
+    if len(vals) < total * 0.7:      # 抓取明显不全就不给结论
+        return None
+    vals.sort()
+    return {"limit_up": sum(1 for v in vals if v >= 9.9),
+            "limit_down": sum(1 for v in vals if v <= -9.9),
+            "up3": sum(1 for v in vals if v >= 3),
+            "down3": sum(1 for v in vals if v <= -3),
+            "median": vals[len(vals) // 2],
+            "sample": len(vals),
+            "detail_source": "sina_paged"}
+
+
 def _breadth_detail():
     """细节优先用逐页统计；逐页不可用时退回涨跌停池（家数够用，其余置 None）。"""
     paged = _breadth_paged()
     if paged:
         return paged
+    sina = _breadth_detail_sina()
+    if sina:
+        return sina
     pools = _limit_pools()
     if pools:
         return {"limit_up": pools.get("limit_up"), "limit_down": pools.get("limit_down"),

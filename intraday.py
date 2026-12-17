@@ -42,6 +42,7 @@ WEAK_MOVE_MULT = _B["weak_move_mult"]
 MAX_POSITIONS = int(_R["max_positions"])
 MAX_POSITION_PCT = _R["max_position_pct"]
 SINGLE_MAX_PCT = _R["single_max_pct"]
+MIN_NEW_POS_PCT = _R.get("min_new_pos_pct", 0.03)
 MAX_ADD_PER_POLL = int(_R["max_add_per_poll"])
 MAX_ADD_DAILY = int(_R["max_add_daily"])
 
@@ -321,6 +322,8 @@ def _breakout_add(pf, date, wq, prices, real_pf):
 
     per = min(room, pf.cash) / len(cands)
     per = min(per, total * SINGLE_MAX_PCT)
+    if per < total * MIN_NEW_POS_PCT:
+        return acts          # 分摊后额度不足，不开零碎仓
     for code, name, px, chg, vr in cands:
         shares = int(per / px // 100 * 100)
         if shares < 100:

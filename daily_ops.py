@@ -38,8 +38,9 @@ def _premarket_facts(up, dn, flat, br, news, flow_rows):
     if flow_rows:
         worst = min(flow_rows)
         best = max(flow_rows)
-        facts += [("主力净流出最多", f"{worst[2]} {worst[0]/1e4:+.0f}万"),
-                  ("主力净流入最多", f"{best[2]} {best[0]/1e4:+.0f}万")]
+        stale_tag = "（T-1）" if any(r[5] for r in flow_rows) else ""
+        facts += [("主力净流出最多", f"{worst[2]} {worst[0]/1e4:+.0f}万{stale_tag}"),
+                  ("主力净流入最多", f"{best[2]} {best[0]/1e4:+.0f}万{stale_tag}")]
     return facts
 
 
@@ -145,16 +146,18 @@ def premarket():
             continue
         amt = (qmap.get(code, {}).get("amount") or 0) * 10000   # 腾讯 amount 单位万元
         pct = (f["main"] / amt * 100) if amt else None
-        flow_rows.append((f["main"], code, pos["name"], pct, f.get("super")))
+        flow_rows.append((f["main"], code, pos["name"], pct, f.get("super"),
+                          bool(f.get("is_prev"))))
     L.append("## 持仓资金流（当日主力净流入）")
     if not flow_rows:
         L.append("- 数据缺失（东财资金流不可用），今日不看筹码结构，仅按价格规则执行")
     else:
         flow_rows.sort(reverse=True)
-        for main, code, name, pct, sup in flow_rows:
+        for main, code, name, pct, sup, prev in flow_rows:
             tail = f"，占成交额 {pct:+.1f}%" if pct is not None else ""
             sup_txt = f"，超大单 {sup/1e4:+.0f} 万" if sup is not None else ""
-            L.append(f"- {name}({code}) 主力 {main/1e4:+.0f} 万{tail}{sup_txt}")
+            tag = "（上一交易日）" if prev else ""
+            L.append(f"- {name}({code}) 主力 {main/1e4:+.0f} 万{tail}{sup_txt}{tag}")
         outflow = [r for r in flow_rows if r[0] < 0]
         if outflow:
             L.append(f"- 口径提示：主力（大单+超大单）净流入为负 = 大资金在卖；"

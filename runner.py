@@ -17,7 +17,7 @@ from reasoning import record as record_reason, log_work
 from universe import UNIVERSE, TACTICAL
 import intraday as intra
 from intraday import (PORTFOLIO_PATH, MAX_POSITION_PCT, MAX_POSITIONS,
-                      SINGLE_MAX_PCT, log_journal)
+                      SINGLE_MAX_PCT, MIN_NEW_POS_PCT, log_journal)
 from config import CFG
 
 WATCH = [c for c, _ in (UNIVERSE + TACTICAL)]
@@ -72,6 +72,42 @@ def close_rebalance(pf, date, prices, qmap):
                               action=f"卖出 {t['shares']} 股 @{px:.2f}", action_type="sell",
                               code=code, name=pos["name"], price=px)
 
+    # ---- 1b) 零碎仓整理：市值远低于最小建仓额的持仓没有管理价值（止损金额
+    # 太小、占名额），收盘统一清出；当日刚建的仓给一天时间，不当天买了当天卖
+    total_now = pf.total_assets(prices)
+    small_floor = total_now * MIN_NEW_POS_PCT * 0.6
+    bought = pf.bought_today(date)
+    for code in list(pf.positions.keys()):
+        if code in pf.sold_today(date) or code in bought:
+            continue
+        q = qmap.get(code)
+        if not q or not q.get("price"):
+            continue
+        pos = pf.positions[code]
+        mv = q["price"] * pos["shares"]
+        if mv >= small_floor:
+            continue
+        cost = pos.get("avg_cost") or 0
+        pc = (q["price"] / cost - 1) if cost else 0
+        t = pf.sell(code, pos["name"], date, q["price"],
+                    note=f"零碎仓整理：市值¥{mv:,.0f} 低于门槛¥{small_floor:,.0f}")
+        if t:
+            acts.append(t)
+            notes.append(f"整理零碎仓 卖出 {pos['name']}({code}) {t['shares']}股 @{q['price']:.2f}")
+            log_journal(date, {"ts": dt.datetime.now().isoformat(timespec="seconds"),
+                               "code": code, "name": pos["name"], "side": "SELL",
+                               "price": q["price"], "reason": "close_tiny_position",
+                               "pnl_pct": round(pc, 4)})
+            log_work(f"零碎仓整理卖出 {pos['name']}({code}) @{q['price']:.2f}", code=code,
+                     side="SELL", reason="close_tiny_position", pnl_pct=round(pc * 100, 2))
+            record_reason("close", f"零碎仓整理 {pos['name']}({code})",
+                          detail=(f"持仓市值 ¥{mv:,.0f}，低于最小建仓额门槛 ¥{small_floor:,.0f}。"
+                                  f"这种仓位止损金额过小、又占用持仓名额，收盘清出。"),
+                          facts=[("市值", f"{mv:,.0f}"), ("门槛", f"{small_floor:,.0f}"),
+                                 ("浮动", f"{pc*100:.2f}%")],
+                          action=f"卖出 {t['shares']} 股 @{q['price']:.2f}", action_type="sell",
+                          code=code, name=pos["name"], price=q["price"])
+
     # ---- 2) 买入：当日强势 + 量能配合，且不是今日已卖出
     if len(pf.positions) < MAX_POSITIONS:
         total = pf.total_assets(prices)
@@ -92,6 +128,13 @@ def close_rebalance(pf, date, prices, qmap):
         cands.sort(key=lambda x: (-x[3], -x[4]))
         for code, name, px, chg, vr in cands[:BUY_TOP_N]:
             per = min(room, pf.cash, total * SINGLE_MAX_PCT)
+            floor = total * MIN_NEW_POS_PCT
+            if per < floor:
+                # 剩余额度只够开个零头时不建仓：1% 的仓位既碰不到 -4.2% 止损
+                # 的有效金额，又白占一个 MAX_POSITIONS 名额
+                notes.append(f"跳过 {name}({code})：剩余额度 ¥{per:,.0f} 低于最小建仓额 "
+                             f"¥{floor:,.0f}，不开零碎仓")
+                continue
             shares = int(per / px // 100 * 100)
             if shares < 100:
                 break

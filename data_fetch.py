@@ -212,7 +212,9 @@ def money_flow(code, force=False):
         return hit[1]
 
     secid = f"{1 if market_of(code) == 'sh' else 0}.{code}"
-    params = {"lmt": 1, "klt": 101, "secid": secid,
+    # 取最近 2 根：盘前当天那根还没生成，退一根用上一交易日的数据，
+    # 否则盘前早报的资金流整段都是「数据缺失」
+    params = {"lmt": 2, "klt": 101, "secid": secid,
               "fields1": "f1,f2,f3,f7",
               "fields2": "f51,f52,f53,f54,f55,f56"}
     out = None
@@ -225,9 +227,11 @@ def money_flow(code, force=False):
             p = str(klines[-1]).split(",")
             if len(p) >= 6:
                 f = lambda i: _f(p[i])
+                today = dt.date.today().isoformat()
                 out = {"code": code, "date": p[0], "name": data.get("name"),
                        "main": f(1), "small": f(2), "mid": f(3),
-                       "big": f(4), "super": f(5), "src": "eastmoney"}
+                       "big": f(4), "super": f(5), "src": "eastmoney",
+                       "is_prev": p[0] != today}
     except Exception:
         out = None
     if out:

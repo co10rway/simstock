@@ -31,6 +31,7 @@ DEFAULTS = {
         "max_positions": 10,
         "max_position_pct": 0.65,       # 总仓位硬上限
         "single_max_pct": 0.09,         # 单只最大占比
+        "min_new_pos_pct": 0.03,        # 新开仓最小占比：额度不足就不开零碎仓
         "max_add_per_poll": 2,
         "max_add_daily": 3,
     },

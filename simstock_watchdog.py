@@ -1,40 +1,23 @@
-"""看门狗：按 config 的间隔确认三个服务在跑，挂了就拉起。
+"""看门狗：每 60 秒确认三个服务在跑，挂了就拉起。
 
-只管内网服务，不启动任何隧道——看板只允许 127.0.0.1 访问。
+只管内网服务（serve_dashboard / live_monitor / intraday_monitor），
+一律不碰任何隧道：2026-12-15 起明确不允许把看板映射到公网，
+本地 127.0.0.1:8131 是唯一入口。
 """
 import os
 import sys
 import time
 import socket
-import shutil
 import datetime as dt
 import subprocess
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from config import CFG
-
-BASE = str(CFG.home)
-WATCHDOG_INTERVAL = int(CFG.schedule["watchdog_interval_s"])
-
-
-def _pick_python():
-    """优先环境变量，其次当前解释器，最后按 PATH 探测——不硬编码 homebrew 路径。"""
-    for cand in (os.environ.get("SIMSTOCK_PYTHON"), sys.executable, "/opt/homebrew/bin/python3"):
-        if cand and os.path.exists(cand):
-            return cand
-    for name in ("python3.12", "python3.11", "python3", "python"):
-        p = shutil.which(name)
-        if p:
-            return p
-    return "python3"
-
-
-PY = _pick_python()
+BASE = os.path.dirname(os.path.abspath(__file__))
+PY = "/opt/homebrew/bin/python3"
+if not os.path.exists(PY):
+    PY = sys.executable
 
 ENV = dict(os.environ)
-_py_dir = os.path.dirname(PY)
-ENV["PATH"] = ":".join([_py_dir, "/opt/homebrew/bin", "/usr/local/bin",
-                        "/usr/bin", "/bin", "/usr/sbin", "/sbin"])
+ENV["PATH"] = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 
 LOG = os.path.join(BASE, "data", "watchdog.out.log")
 ERR = os.path.join(BASE, "data", "watchdog.err.log")
@@ -46,7 +29,6 @@ SERVICES = [
     ("intraday_monitor", "intraday_monitor.py", True),
 ]
 
-
 def log(msg):
     line = f"[{dt.datetime.now():%Y-%m-%d %H:%M:%S}] {msg}"
     try:
@@ -54,19 +36,49 @@ def log(msg):
             f.write(line + "\n")
     except Exception:
         pass
-    # 只在交互终端才额外 print。launchd/systemd/nohup 已经把 stdout 重定向到同一个
-    # LOG 文件，此时再 print 会让每行日志出现两次。
+    # 只在交互终端才 print。launchd/nohup 已把 stdout 重定向到同一个 LOG 文件，
+    # 此时再 print 会让每行日志出现两次。
     if sys.stdout.isatty():
         print(line, flush=True)
 
 
-def port_open(host=None, port=None):
-    host = host or CFG.host
-    port = port or CFG.port
+def port_open(host="127.0.0.1", port=8131):
     try:
         with socket.create_connection((host, port), timeout=1.5):
             return True
     except OSError:
+        return False
+
+
+_CHILDREN = {}          # pid -> Popen，仅用于回收并判断存活
+
+
+def _reap():
+    """回收已退出的子进程，避免留下 defunct（僵尸）。
+
+    僵尸进程的 os.kill(pid, 0) 仍返回成功，这正是 2026-12-21 那次
+    「intraday_monitor 被杀后 4 小时没人拉起」的原因：pid 文件里的 pid
+    变成了僵尸，看门狗一直以为它还活着。
+    """
+    for pid, proc in list(_CHILDREN.items()):
+        if proc.poll() is not None:
+            _CHILDREN.pop(pid, None)
+    try:
+        while True:
+            pid, _ = os.waitpid(-1, os.WNOHANG)
+            if pid == 0:
+                break
+    except (ChildProcessError, OSError):
+        pass
+
+
+def _is_zombie(pid):
+    """对非本进程直接子进程的 pid，用 ps 的 stat 判断是否 defunct。"""
+    try:
+        out = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)],
+                             capture_output=True, text=True, timeout=5)
+        return out.stdout.strip().startswith("Z")
+    except Exception:
         return False
 
 
@@ -76,18 +88,25 @@ def pid_alive(tag):
         return False
     try:
         pid = int(open(p).read().strip())
-        os.kill(pid, 0)
-        return True
-    except Exception:
+    except (ValueError, OSError):
         return False
+    proc = _CHILDREN.get(pid)
+    if proc is not None:
+        return proc.poll() is None       # 已退出则顺手回收
+    try:
+        os.kill(pid, 0)
+    except OSError:
+        return False
+    return not _is_zombie(pid)
 
 
 def spawn(script):
     try:
         with open(ERR, "a") as ef:
-            subprocess.Popen([PY, os.path.join(BASE, script)], cwd=BASE,
-                             env=ENV, stdout=subprocess.DEVNULL, stderr=ef,
-                             start_new_session=True)
+            proc = subprocess.Popen([PY, os.path.join(BASE, script)], cwd=BASE,
+                                    env=ENV, stdout=subprocess.DEVNULL, stderr=ef,
+                                    start_new_session=True)
+            _CHILDREN[proc.pid] = proc
         return True
     except Exception as e:
         log(f"拉起 {script} 失败: {e}")
@@ -121,6 +140,7 @@ def main():
 
     log(f"看门狗启动（pid {os.getpid()}）")
     while True:
+        _reap()
         for name, script, use_pid in SERVICES:
             if is_running(name, script, use_pid):
                 continue
@@ -132,7 +152,7 @@ def main():
                     log(f"已拉起 {name}")
                 else:
                     log(f"{name} 拉起后仍未就绪，下一轮重试")
-        time.sleep(WATCHDOG_INTERVAL)
+        time.sleep(60)
 
 
 if __name__ == "__main__":

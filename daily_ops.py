@@ -102,7 +102,9 @@ def premarket():
     else:
         L.extend(f"- {row}" for row in breadth_rows(br))
         ratio = br.get("ratio") or 0
-        if ratio and ratio < 0.8:
+        if br.get("partial"):
+            L.append("- 判读：盘前广度不完整，暂不据此调整仓位，等开盘后 10:05 的读数")
+        elif ratio and ratio < 0.8:
             L.append(f"- 判读：涨跌比 {ratio} < 0.8，赚钱效应偏弱，今日以控仓与减仓为主，"
                      "不追高加仓")
         elif ratio and ratio > 1.5:

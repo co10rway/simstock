@@ -379,11 +379,14 @@ def breadth_rows(br):
         extra.append(f"全市场中位数 {br['median']:+.2f}%")
     if extra:
         rows.append("；".join(extra))
+    if br.get("partial"):
+        rows.append(f"说明：当前仅 {br.get('total')} 只已有报价（集合竞价/开盘初期不完整），"
+                    "涨跌比只能作方向参考，不能当全天结论")
     if br.get("detail_source") == "limit_pools":
         rows.append("说明：逐页统计接口被限流，涨跌超 3% 家数与中位数本次不可用")
     elif br.get("detail_source") == "sina_paged":
         rows.append("说明：东财逐页接口被限流，改用新浪全 A 分页；涨跌停按涨幅≥9.9% 近似，"
-                    "与东财涨跌停池口径略有差异（今日 70 vs 48）")
+                    "与东财涨跌停池口径存在差异（不要拿两处数字直接对比）")
     return rows
 
 
@@ -494,7 +497,12 @@ def _breadth_counts(force=False):
             fl = sum(int(x.get("f106") or 0) for x in rows)
             if up + dn + fl <= 0:
                 continue
-            return {"up": up, "down": dn, "flat": fl, "total": up + dn + fl,
+            total = up + dn + fl
+            # 集合竞价/刚开盘时指数口径只统计已有报价的票（实测 09:15 只有 2227 只，
+            # 正常全天约 5290 只），这种半截数据不能当全天结论用
+            partial = total < 4500
+            return {"up": up, "down": dn, "flat": fl, "total": total,
+                    "partial": partial,
                     "ratio": round(up / dn, 2) if dn else None,
                     # 这三项只有逐页统计才有；快源给 None，渲染层要能降级
                     "limit_up": None, "limit_down": None,

@@ -30,7 +30,7 @@ def _fmt(x, n=2):
     return f"{x:,.{n}f}" if isinstance(x, (int, float)) else str(x)
 
 
-def build_report(pf, date, prices, notes, acts, idx_txt):
+def build_report(pf, date, prices, notes, acts, idx_txt, qmap=None, idx_chg=None):
     rec = pf.daily.get(date, {})
     if not rec:
         # 当日尚未结算时用实时值兜底，避免日报里出现 None
@@ -100,10 +100,27 @@ def build_report(pf, date, prices, notes, acts, idx_txt):
             amt = (px - cost) * pos.get("shares", 0)
             rows.append((pc, code, pos.get("name"), pos.get("shares"), cost, px, amt))
         rows.sort(reverse=True)
-        L.append("| 代码 | 名称 | 股数 | 成本 | 收盘 | 浮动盈亏% | 浮动盈亏(元) |")
-        L.append("|---|---|---|---|---|---|---|")
+        # 收盘调仓的卖出条件看的是「当日跑输指数」，而表里原来只有累计浮动，
+        # 光看浮亏会误以为「该卖没卖」（2026-12-18 迈瑞 −2.67% 但当日 +0.25%、
+        # 上证 +0.10%，实际跑赢 0.15pct，本就不该卖）。把当日涨幅与相对强度显式列出。
+        has_q = bool(qmap) and idx_chg is not None
+        if has_q:
+            L.append("| 代码 | 名称 | 股数 | 成本 | 收盘 | 当日% | 跑输指数(pct) | 浮动盈亏% | 浮动盈亏(元) |")
+            L.append("|---|---|---|---|---|---|---|---|---|")
+        else:
+            L.append("| 代码 | 名称 | 股数 | 成本 | 收盘 | 浮动盈亏% | 浮动盈亏(元) |")
+            L.append("|---|---|---|---|---|---|---|")
         for pc, code, name, sh, cost, px, amt in rows:
-            L.append(f"| {code} | {name} | {sh} | {cost:.2f} | {px:.2f} | {pc:+.2f}% | {amt:+,.2f} |")
+            if has_q:
+                chg = (qmap.get(code) or {}).get("chg_pct")
+                if chg is None:
+                    L.append(f"| {code} | {name} | {sh} | {cost:.2f} | {px:.2f} | — | — | {pc:+.2f}% | {amt:+,.2f} |")
+                else:
+                    under = idx_chg - chg
+                    L.append(f"| {code} | {name} | {sh} | {cost:.2f} | {px:.2f} | "
+                             f"{chg:+.2f}% | {under:+.2f} | {pc:+.2f}% | {amt:+,.2f} |")
+            else:
+                L.append(f"| {code} | {name} | {sh} | {cost:.2f} | {px:.2f} | {pc:+.2f}% | {amt:+,.2f} |")
     else:
         L.append("当前空仓。")
     L.append("")
@@ -200,7 +217,8 @@ def main():
 
     # 3) 日报
     os.makedirs(REPORTS, exist_ok=True)
-    body = build_report(pf, date, prices, notes, acts, idx_txt)
+    body = build_report(pf, date, prices, notes, acts, idx_txt,
+                        qmap=qmap, idx_chg=idx.get("chg_pct"))
     with open(os.path.join(REPORTS, f"report_{date}.md"), "w") as f:
         f.write(body)
     with open(os.path.join(REPORTS, "report_latest.md"), "w") as f:

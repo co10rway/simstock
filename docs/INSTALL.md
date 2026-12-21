@@ -422,6 +422,7 @@ cd ~/simstock && python3 health_check.py; echo "exit=$?"
 | `自动探测失败：没找到 >=3.8 的 python` | PATH 里没有合格解释器 | `bash scripts/deploy.sh --python "$(command -v python3)" --yes` |
 | `requests 安装失败` + `PEP 668 externally-managed` | Debian 12+ / Homebrew python 的 externally-managed 限制 | `python3 -m pip install --user --break-system-packages requests`，或 `apt install python3-requests` |
 | `缺少 curl` | 极简镜像 | `apt install curl` |
+| **Windows**: `schannel: AcquireCredentialsHandle failed: SEC_E_NO_CREDENTIALS (0x8009030e)` | Git for Windows 默认用 Schannel（走 Windows SSPI/CAPI）。clone **公开仓库**时本该不需要任何凭据，所以这个错说明进程**建不出 TLS 客户端凭证句柄**，不是 GitHub 认证问题。常见诱因：进程没有用户 profile（服务/SYSTEM 账户、受限沙箱里跑）、`http.sslCert` 配了失效证书、杀软 HTTPS 扫描拦截 SSPI | 先换后端绕开 SSPI：`git -c http.sslBackend=openssl clone https://github.com/co10rway/simstock.git simstock`；长期：`git config --global http.sslBackend openssl`。排查残留证书：`git config --show-origin --get-regexp ssl`，有 `http.sslCert` 就 `git config --global --unset http.sslCert`。仍是 schannel 报错且必须用它时，检查是否在非交互账户下运行（换成登录用户身份），并关掉杀软的 HTTPS 扫描 |
 | `端口 8131 已被占用` | 旧进程或别的服务 | `lsof -nP -iTCP:8131`；杀掉旧进程或 `--port 8132` 重跑 |
 | `30 秒内未拿到 HTTP 200` | 服务没起来 | 脚本已打印三个日志尾部；按 [`TROUBLESHOOTING.md`](TROUBLESHOOTING.md) §1 走 |
 | `health_check` 返回非零 | 全新账户还没行情数据 | 正常，等 1~2 分钟或先跑 `python3 intraday_monitor.py --once` |

@@ -57,6 +57,19 @@ $pyBin   = $pyParts[0]
 $pyArgs  = if ($pyParts.Count -gt 1) { $pyParts[1..($pyParts.Count-1)] } else { @() }
 function Py { & $pyBin @pyArgs @args }
 
+# ---------- 1.5 TLS 预检（Windows 上 git 走 schannel 常见 SEC_E_NO_CREDENTIALS）
+# 公开仓库 clone 不需要凭据，出现该报错说明进程建不出 SSPI 凭证句柄，
+# 换 OpenSSL 后端即可绕开，与 GitHub 认证无关。
+$sslBackend = (& git config --global --get http.sslBackend) 2>$null
+$sslCert    = (& git config --global --get http.sslCert) 2>$null
+if ($sslCert) {
+    Write-Host "    检测到 http.sslCert=$sslCert，若证书已失效会导致 schannel 握手失败" -ForegroundColor Yellow
+}
+if (-not $sslBackend) {
+    Write-Host "    未设置 http.sslBackend，Windows 默认 schannel；如遇 SEC_E_NO_CREDENTIALS 执行：" -ForegroundColor Yellow
+    Write-Host "      git config --global http.sslBackend openssl" -ForegroundColor Yellow
+}
+
 # ---------- 2. 依赖
 Write-Step "安装依赖 requests"
 & $pyBin @pyArgs -m pip install --quiet --upgrade requests

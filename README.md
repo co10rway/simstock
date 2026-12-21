@@ -17,13 +17,13 @@
 
 ## 给 AI agent 的一句话部署
 
-这个项目是**为 agent 部署而设计**的。你不需要读代码、不需要一步步跟着装——把仓库地址丢给 agent 就行：
+这个项目是**为 agent 部署而设计**的。你不需要读代码、不需要一步步跟着装——一句话就够：
 
-> 「从 `https://github.com/co10rway/simstock.git` 下载并部署 simstock」
+> 从 https://github.com/co10rway/simstock.git 部署 simstock，按 AGENTS.md 执行
 
-或者：
-
-> 「clone `https://github.com/co10rway/simstock.git` 然后按 AGENTS.md 部署」
+不用附参数、不用列步骤、不用交代要建哪些定时任务：默认值、8 个任务、验证与汇报要求全在
+[`AGENTS.md`](AGENTS.md) 里，agent 自己读自己做完。换端口/换资金/换目录时也只是同一句话加一项，
+见 [`docs/AGENT_PROMPT.md`](docs/AGENT_PROMPT.md)。
 
 agent 会读仓库根目录的 [`AGENTS.md`](AGENTS.md)，然后自己完成：
 
@@ -32,7 +32,7 @@ agent 会读仓库根目录的 [`AGENTS.md`](AGENTS.md)，然后自己完成：
 | 探测 python（≥3.8）、装 `requests`、生成 `config.json` | `AGENTS.md` §2.3 / `scripts/deploy.sh` |
 | 初始化账户（`data/portfolio.json`，初始 100 万现金、0 持仓） | `scripts/bootstrap.py` |
 | 注册自启服务（macOS launchd `com.simstock.watchdog` / Linux systemd user unit） | `scripts/install_service.sh` |
-| 用**自己的 schedule 工具**创建 8 个定时任务（读 `tasks.json` 的 `rrule`，时区 `Asia/Shanghai`） | [`tasks.json`](tasks.json) |
+| 用**自己的 schedule 工具**创建全部 8 个定时任务（读 `tasks.json` 的 `rrule`，时区 `Asia/Shanghai`；命令里换成解释器绝对路径 + `cd 部署目录`） | [`tasks.json`](tasks.json) / `AGENTS.md` §3 |
 | 验证（看板 HTTP 200 + `health_check.py` 退出码 0）并汇报部署路径、看板 URL、日志位置 | `AGENTS.md` §2.5 / §4 |
 
 没有 schedule 工具的 agent 会退到 `bash scripts/deploy.sh --with-cron --yes`，把 `tasks.json` 的 cron 表达式写进你的 crontab（带 `# simstock-managed` 标记块，不碰你已有的条目）。
@@ -370,6 +370,7 @@ simstock/
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | 进程模型、数据流、flock、日结口径、`dashboard.json` schema、`tod_high` 与两段止损的设计推理 |
 | [`docs/TROUBLESHOOTING.md`](docs/TROUBLESHOOTING.md) | 按症状排障：看板打不开/不更新、盘前全 0、行情取不到、数字对不上、重复成交、launchd/systemd/cron、日志位置 |
 | [`AGENTS.md`](AGENTS.md) | 给 AI agent 的部署协议（一句话触发器 → 部署 → 定时任务 → 验证 → 汇报） |
+| [`docs/AGENT_PROMPT.md`](docs/AGENT_PROMPT.md) | **一句话部署**：常复制的那句 + 换端口/换目录/卸载等变体；细节都在 `AGENTS.md` |
 
 ---
 

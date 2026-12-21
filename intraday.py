@@ -18,35 +18,89 @@ from portfolio import Portfolio, portfolio_lock
 from reasoning import record as record_reason, log_work
 from universe import UNIVERSE, TACTICAL
 
-from config import CFG
+BASE = os.path.dirname(os.path.abspath(__file__))
+PORTFOLIO_PATH = os.path.join(BASE, "data", "portfolio.json")
+NAV_PATH = os.path.join(BASE, "data", "nav_history.csv")
 
-BASE = str(CFG.home)
-PORTFOLIO_PATH = CFG.portfolio_path
-NAV_PATH = CFG.nav_path
+# ---------------- 风控参数
+INTRADAY_STOP_PCT = 0.042      # 盘中硬止损：成本 -4.2%
+HARD_STOP_PCT = 0.06           # 深度止损：不计确认，直接卖
+STOP_CONFIRM_SECONDS = 60      # 浅止损区间：价格连续低于线 60 秒才确认（时间维度，与轮询频率解耦）
+# 旧参数：按「轮询次数」确认，与轮询间隔强耦合——两个进程（live 30s / intraday 300s）
+# 交替累加同一个 stop_streak，会让「2 次确认」实际变成 30 秒或 5 分钟。已废弃，仅留兼容读。
+STOP_CONFIRM_POLLS = 2
+TRAIL_TRIGGER_PCT = 0.05       # 浮盈 +5% 起启动移动止盈
+TRAIL_PULLBACK_PCT = 0.025     # 自当日高点回撤 2.5% 锁盈
 
-# ---------------- 风控参数（全部来自 config.json，改参数不用动代码）
-_R = CFG.risk
-INTRADAY_STOP_PCT = _R["intraday_stop_pct"]     # 盘中硬止损
-HARD_STOP_PCT = _R["hard_stop_pct"]             # 深度止损：免确认
-STOP_CONFIRM_POLLS = int(_R["stop_confirm_polls"])
-TRAIL_TRIGGER_PCT = _R["trail_trigger_pct"]     # 浮盈起配线
-TRAIL_PULLBACK_PCT = _R["trail_pullback_pct"]   # 自当日高点回撤锁盈
+REBUY_COOLDOWN_S = 300          # 卖出后同票冷却 5 分钟，避免同一分钟里卖了又追回
+COOLDOWN_PATH = os.path.join(BASE, "data", "trade_cooldown.json")
+
+
+def _fillable(q):
+    """能否成交：停牌(无价/无量)、跌停(主板 -9.8% 以下)时不假装卖掉。
+
+    5 分钟轮询时这种边界很少撞上，节拍加密后必须显式处理——否则 journal 会写下
+    一笔永远成交不了的卖单，账面现金凭空增加。
+    """
+    if not q:
+        return False, "无报价"
+    px = q.get("price") or 0
+    vol = q.get("volume_shares") or 0
+    if px <= 0:
+        return False, "停牌/无价"
+    if vol <= 0:
+        return False, "零成交"
+    chg = q.get("chg_pct")
+    if chg is not None and chg <= -9.8:
+        return False, "跌停无法卖出"
+    return True, ""
+
+
+def _load_cooldown():
+    try:
+        with open(COOLDOWN_PATH) as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _mark_cooldown(code):
+    d = _load_cooldown()
+    d[code] = dt.datetime.now().isoformat(timespec="seconds")
+    try:
+        os.makedirs(os.path.dirname(COOLDOWN_PATH), exist_ok=True)
+        with open(COOLDOWN_PATH, "w") as f:
+            json.dump(d, f)
+    except OSError:
+        pass
+
+
+def _in_cooldown(code):
+    ts = _load_cooldown().get(code)
+    if not ts:
+        return False
+    try:
+        return (dt.datetime.now() - dt.datetime.fromisoformat(ts)).total_seconds() < REBUY_COOLDOWN_S
+    except (TypeError, ValueError):
+        return False
 
 # ---------------- 建仓/加仓参数
-_B = CFG.breakout
-BREAKOUT_MOVE_PCT = _B["move_pct"]
-BREAKOUT_VOL_RATIO = _B["vol_ratio"]
-WEAK_MARKET_CHG = _B["weak_market_chg"]
-WEAK_VOL_RATIO = _B["weak_vol_ratio"]
-WEAK_MOVE_MULT = _B["weak_move_mult"]
-MAX_POSITIONS = int(_R["max_positions"])
-MAX_POSITION_PCT = _R["max_position_pct"]
-SINGLE_MAX_PCT = _R["single_max_pct"]
-MIN_NEW_POS_PCT = _R.get("min_new_pos_pct", 0.03)
-MAX_ADD_PER_POLL = int(_R["max_add_per_poll"])
-MAX_ADD_DAILY = int(_R["max_add_daily"])
+BREAKOUT_MOVE_PCT = 0.035      # 涨幅门槛（大盘正常时）
+BREAKOUT_VOL_RATIO = 1.5       # 量比门槛（大盘正常时）
+WEAK_MARKET_CHG = -0.8         # 大盘跌幅 ≤ 该值视为走弱
+WEAK_VOL_RATIO = 2.5           # 走弱日的量比门槛
+WEAK_MOVE_MULT = 1.6           # 走弱日的涨幅门槛倍数
+MAX_POSITIONS = 10
+MAX_POSITION_PCT = 0.65        # 总仓位硬上限
+SINGLE_MAX_PCT = 0.09          # 单只最大占比
+MIN_NEW_POS_PCT = 0.03        # 新开仓最小占比：低于它不开「零碎仓」
+                              # （实测 2026-12-16 收盘只剩 ¥10,284 额度时
+                              #  还开了 300 股赣锋，占 1.0%，管理成本高于意义）
+MAX_ADD_PER_POLL = 2           # 单轮最多加仓只数
+MAX_ADD_DAILY = 3              # 单日最多加仓只数
 
-TRADING_SESSIONS = [tuple(x) for x in CFG.sessions]
+TRADING_SESSIONS = [("09:30", "11:30"), ("13:00", "15:00")]
 
 
 # ---------------------------------------------------------------- 时间
@@ -193,6 +247,7 @@ def _poll_core(pf, date, last_times):
         if pos.get("last_date") != date:
             pos["tod_high"] = 0
             pos["stop_streak"] = 0
+            pos["stop_since"] = None
         pos["last_price"] = px
         pos["last_date"] = date
 
@@ -202,13 +257,38 @@ def _poll_core(pf, date, last_times):
         pos["tod_high"] = tod_high
 
         # --- 硬止损（两段确认）
+        # 用「跌破时刻」判确认：价格第一次跌破止损线的时刻记进 stop_since，
+        # 连续保持 STOP_CONFIRM_SECONDS 秒仍未回升就确认；回到线上方则清零。
+        now_ts = dt.datetime.now()
         if pc <= -INTRADAY_STOP_PCT:
-            pos["stop_streak"] = int(pos.get("stop_streak") or 0) + 1
+            since = pos.get("stop_since")
+            if not since:
+                pos["stop_since"] = now_ts.isoformat(timespec="seconds")
+                since = pos["stop_since"]
+            try:
+                held_s = (now_ts - dt.datetime.fromisoformat(since)).total_seconds()
+            except (TypeError, ValueError):
+                held_s = 0.0
+            pos["stop_streak"] = int(held_s // 30) + 1     # 仅用于展示/兼容旧字段
         else:
+            pos["stop_since"] = None
             pos["stop_streak"] = 0
-        confirmed = (pos.get("stop_streak", 0) >= STOP_CONFIRM_POLLS)
+        confirmed = bool(pos.get("stop_since")) and \
+            (now_ts - dt.datetime.fromisoformat(pos["stop_since"])).total_seconds() >= STOP_CONFIRM_SECONDS
         deep = (pc <= -HARD_STOP_PCT)
         if pc <= -INTRADAY_STOP_PCT and (deep or confirmed):
+            ok, why_bad = _fillable(q)
+            if not ok:
+                # 记一次即可，避免每轮刷同一条
+                if pos.get("nofill_note") != why_bad:
+                    pos["nofill_note"] = why_bad
+                    if real_pf:
+                        log_journal(date, {"ts": dt.datetime.now().isoformat(timespec="seconds"),
+                                           "code": code, "name": name, "side": "SELL",
+                                           "price": px, "reason": "no_fill",
+                                           "pnl_pct": round(pc, 4), "note": why_bad})
+                continue
+            pos["nofill_note"] = None
             pf.reload()
             if code not in pf.positions:
                 continue
@@ -216,7 +296,8 @@ def _poll_core(pf, date, last_times):
             if t:
                 actions.append(t)
                 if real_pf:
-                    why = "深度止损免确认" if deep else f"连续{STOP_CONFIRM_POLLS}次确认"
+                    _mark_cooldown(code)
+                    why = "深度止损免确认" if deep else f"连续{STOP_CONFIRM_SECONDS}秒确认"
                     log_journal(date, {"ts": dt.datetime.now().isoformat(timespec="seconds"),
                                        "code": code, "name": name, "side": "SELL",
                                        "price": px, "reason": "intraday_stop", "pnl_pct": round(pc, 4),
@@ -297,6 +378,8 @@ def _breakout_add(pf, date, wq, prices, real_pf):
     for code, name in U:
         if code in pf.positions or code in sold_today:
             continue
+        if _in_cooldown(code):
+            continue          # 刚卖掉的不马上追回
         q = wq.get(code)
         if not q:
             continue

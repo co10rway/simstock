@@ -19,15 +19,15 @@ from intraday import (PORTFOLIO_PATH, build_live, current_trade_date,
                       in_trading_session, now_hm, run_intraday_poll, singleton_lock)
 from snapshot import build as build_dashboard, emit_event
 from universe import UNIVERSE, TACTICAL
-from config import CFG
 
-_SCH = CFG.schedule
-SESSION_POLL_S = int(_SCH["session_poll_s"])
-IDLE_POLL_S = int(_SCH["idle_poll_s"])
+SESSION_POLL_S = 10          # 交易时段 10 秒一轮（原 30 秒）：浅止损确认已改为时间维度，
+                             # 与轮询频率解耦，加密不会改变策略松紧，只缩短止损滑点
+IDLE_POLL_S = 60
+NEWS_INTERVAL_S = 180
 
 WATCH = [c for c, _ in (UNIVERSE + TACTICAL)]
 _LAST_EVENT = {}          # (code, kind) -> ts，用于事件去重
-EVENT_COOLDOWN_S = int(_SCH["event_cooldown_s"])
+EVENT_COOLDOWN_S = 600
 
 
 def detect_events(wq, names, held):
@@ -83,7 +83,7 @@ def main():
         return
     pf = Portfolio(PORTFOLIO_PATH)
     print(f"实时监控启动 {dt.datetime.now():%Y-%m-%d %H:%M:%S}"
-          f"（交易时段每 {SESSION_POLL_S}s 轮询）", flush=True)
+          f"（交易时段每 {SESSION_POLL_S}s 轮询；浅止损需连续{intra.STOP_CONFIRM_SECONDS}秒确认）", flush=True)
     while True:
         date = current_trade_date()
         in_session = in_trading_session()

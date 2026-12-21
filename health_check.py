@@ -5,7 +5,7 @@
 """
 import os
 
-from compat import is_zombie as _is_zombie, pid_alive as _pid_alive
+from compat import is_zombie as _is_zombie, pid_alive as _compat_pid_alive
 import sys
 import json
 import urllib.request
@@ -41,7 +41,7 @@ def _pid_alive(pid_path):
         pid = int(open(pid_path).read().strip())
     except Exception:
         return False
-    if not _pid_alive(pid):
+    if not _compat_pid_alive(pid):
         return False
     return not (_is_zombie(pid) is True)     # 僵尸不算存活；None(无法判定)按存活处理
 

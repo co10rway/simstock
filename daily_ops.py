@@ -219,6 +219,33 @@ def weekly():
     L.append("---")
     L.append("> 纯模拟盘，非投资建议。")
 
+    # 周报原来只有净值和成交，看不到「这周结束时手里是什么」，
+    # 复盘时得另开日报对账——补一段期末持仓
+    L.append("## 期末持仓")
+    if pf.positions:
+        L.append("| 代码 | 名称 | 股数 | 成本 | 期末价 | 浮动盈亏% |")
+        L.append("|---|---|---|---|---|---|")
+        rows = []
+        for code, pos in pf.positions.items():
+            cost = pos.get("avg_cost") or 0
+            px = pos.get("last_price") or cost
+            pc = (px / cost - 1) * 100 if cost else 0
+            rows.append((pc, code, pos.get("name"), pos.get("shares"), cost, px))
+        rows.sort(reverse=True)
+        for pc, code, name, sh, cost, px in rows:
+            L.append(f"| {code} | {name} | {sh} | {cost:.2f} | {px:.2f} | {pc:+.2f}% |")
+    else:
+        L.append("- 期末空仓。")
+    L.append("")
+    L.append("## 下周关注（程序性提示，非预测）")
+    L.append("- 浮亏最深的持仓优先看：跌破成本 −4.2% 按纪律出局，不因为周线还红而放宽")
+    L.append("- 若全市场涨跌比持续低于 0.8，收盘追强调入的成功率会显著下降，需按环境收紧新开仓")
+    L.append("- 本报告不含个股评分排名：系统目前没有评分模块，不做无依据的推荐")
+    L.append("")
+
+    L.append("---")
+    L.append("> 纯模拟盘，非投资建议。")
+
     body = "\n".join(L)
     with open(os.path.join(BASE, "weekly_latest.md"), "w") as f:
         f.write(body)

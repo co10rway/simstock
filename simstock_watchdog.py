@@ -11,6 +11,8 @@ import socket
 import datetime as dt
 import subprocess
 
+from compat import ensure_utf8_stdout, is_zombie, pid_alive as _compat_pid_alive, spawn_kwargs
+
 BASE = os.path.dirname(os.path.abspath(__file__))
 PY = "/opt/homebrew/bin/python3"
 if not os.path.exists(PY):
@@ -53,6 +55,17 @@ def port_open(host="127.0.0.1", port=8131):
 _CHILDREN = {}          # pid -> Popen，仅用于回收并判断存活
 
 
+_WARNED = set()
+
+
+def _warn_once(msg):
+    """同类告警只写一次，避免 60 秒一轮把日志刷爆。"""
+    if msg in _WARNED:
+        return
+    _WARNED.add(msg)
+    log(msg)
+
+
 def _reap():
     """回收已退出的子进程，避免留下 defunct（僵尸）。
 
@@ -72,16 +85,6 @@ def _reap():
         pass
 
 
-def _is_zombie(pid):
-    """对非本进程直接子进程的 pid，用 ps 的 stat 判断是否 defunct。"""
-    try:
-        out = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)],
-                             capture_output=True, text=True, timeout=5)
-        return out.stdout.strip().startswith("Z")
-    except Exception:
-        return False
-
-
 def pid_alive(tag):
     p = os.path.join(BASE, "data", f"{tag}.pid")
     if not os.path.exists(p):
@@ -93,11 +96,13 @@ def pid_alive(tag):
     proc = _CHILDREN.get(pid)
     if proc is not None:
         return proc.poll() is None       # 已退出则顺手回收
-    try:
-        os.kill(pid, 0)
-    except OSError:
+    if not _compat_pid_alive(pid):
         return False
-    return not _is_zombie(pid)
+    z = is_zombie(pid)                   # True/False/None
+    if z is None:
+        _warn_once("僵尸检测不可用（ps 受限），按存活处理，可能漏重启")
+        return True
+    return not z                         # POSIX 僵尸对信号 0 仍返回成功，必须二次判定
 
 
 def spawn(script):
@@ -105,7 +110,7 @@ def spawn(script):
         with open(ERR, "a") as ef:
             proc = subprocess.Popen([PY, os.path.join(BASE, script)], cwd=BASE,
                                     env=ENV, stdout=subprocess.DEVNULL, stderr=ef,
-                                    start_new_session=True)
+                                    **spawn_kwargs())
             _CHILDREN[proc.pid] = proc
         return True
     except Exception as e:
@@ -120,6 +125,7 @@ def is_running(name, script, use_pid):
 
 
 def main():
+    ensure_utf8_stdout()
     os.makedirs(os.path.join(BASE, "data"), exist_ok=True)
     # 单实例保护：历史上日志里出现过同一秒两条「看门狗启动」，说明曾同时
     # 跑过两个实例；两个看门狗会重复拉起同一批服务，互相打架。
@@ -129,9 +135,9 @@ def main():
             try:
                 other = int(open(lock).read().strip())
                 if other != os.getpid():
-                    os.kill(other, 0)
-                    log(f"已有看门狗在跑（pid {other}），本进程退出")
-                    return
+                    if _compat_pid_alive(other) and not is_zombie(other):
+                        log(f"已有看门狗在跑（pid {other}），本进程退出")
+                        return
             except (ValueError, OSError):
                 pass
         open(lock, "w").write(str(os.getpid()))

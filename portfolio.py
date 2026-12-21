@@ -7,7 +7,7 @@
 """
 import os
 import json
-import fcntl
+from compat import file_lock as _compat_file_lock
 import contextlib
 import datetime as dt
 
@@ -31,10 +31,11 @@ def portfolio_lock(path):
     lock_path = str(path) + ".lock"
     f = None
     locked = False
+    _release_lock = None
     try:
         os.makedirs(os.path.dirname(os.path.abspath(lock_path)), exist_ok=True)
         f = open(lock_path, "w")
-        fcntl.flock(f.fileno(), fcntl.LOCK_EX)
+        _release_lock = _compat_file_lock(f)
         locked = True
     except Exception:
         locked = False
@@ -43,8 +44,8 @@ def portfolio_lock(path):
     finally:
         if f:
             try:
-                if locked:
-                    fcntl.flock(f.fileno(), fcntl.LOCK_UN)
+                if locked and _release_lock:
+                    _release_lock()
                 f.close()
             except Exception:
                 pass

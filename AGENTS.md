@@ -44,7 +44,7 @@
 | 内网看板只监听 `127.0.0.1` | **绝不允许**改成 `0.0.0.0`，也**绝不**创建任何公网隧道（ngrok/cloudflared/frp 一律不要） |
 | 三个常驻服务 + 一个看门狗 | 需要装系统级自启（launchd / systemd user） |
 | 账本在 `data/portfolio.json` | **这是用户资产，任何情况下不删除、不重置、不覆盖** |
-| 只支持 **macOS / Linux** | 依赖 `fcntl.flock` 与 launchd/systemd；**Windows 装不了**，遇到就如实说明并停下 |
+| 支持 **macOS / Linux / Windows 10+** | POSIX 能力已收进 `compat.py`（锁/判活/僵尸检测）。macOS·Linux 走 `scripts/deploy.sh`；**Windows 走 `scripts/deploy.ps1`（实验性，未在真机长期验证）**，如实告知限制，不要承诺与 macOS 同等稳定 |
 | 需要能访问 `qt.gtimg.cn`、`hq.sinajs.cn` | 行情源。装的时候不需要联网签名，但**跑起来要有网**；没有外网就告诉用户「能装不能出数据」 |
 
 **你没有权限做的事**：修改风控参数默认值、删除 `data/`、把看板暴露到公网、用 `sudo` 提权、

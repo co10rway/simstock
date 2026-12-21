@@ -4,6 +4,8 @@
 作为模块 import 时不会执行任何检查——只暴露 run()。
 """
 import os
+
+from compat import is_zombie as _is_zombie, pid_alive as _pid_alive
 import sys
 import json
 import urllib.request
@@ -37,10 +39,11 @@ def _pid_alive(pid_path):
         return False
     try:
         pid = int(open(pid_path).read().strip())
-        os.kill(pid, 0)
-        return True
     except Exception:
         return False
+    if not _pid_alive(pid):
+        return False
+    return not (_is_zombie(pid) is True)     # 僵尸不算存活；None(无法判定)按存活处理
 
 
 def run():

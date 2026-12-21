@@ -14,6 +14,7 @@ import time
 import datetime as dt
 
 from data_fetch import get_quotes, get_index_quote, get_index_quotes
+from compat import pid_alive as _pid_alive, is_zombie as _is_zombie
 from portfolio import Portfolio, portfolio_lock
 from reasoning import record as record_reason, log_work
 from universe import UNIVERSE, TACTICAL
@@ -140,12 +141,11 @@ def singleton_lock(tag):
             with open(lock) as f:
                 old = f.read().strip()
             if old.isdigit():
-                try:
-                    os.kill(int(old), 0)
+                # 僵尸进程对 os.kill(pid,0) 仍返回成功，必须二次判定，
+                # 否则服务被杀后新实例会被误判为「已有同类在跑」而退出（2026-12-21 实测）
+                if _pid_alive(int(old)) and not _is_zombie(int(old)):
                     print(f"[singleton] 已有 {tag} 监控在运行 (pid {old})，本实例退出。")
                     return None
-                except OSError:
-                    pass
         os.makedirs(os.path.dirname(lock), exist_ok=True)
         with open(lock, "w") as f:
             f.write(str(os.getpid()))

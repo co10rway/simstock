@@ -10,11 +10,11 @@
 
 | 项 | 要求 | 说明 |
 |---|---|---|
-| 系统 | macOS 或 Linux | 依赖 `fcntl.flock` 与 POSIX 语义，**不支持 Windows** |
+| 系统 | macOS / Linux / **Windows 10+** | POSIX 能力已收敛到 `compat.py`（文件锁、进程判活、僵尸检测）；Windows 为**实验性支持**，见 §4.4 |
 | Python | 3.8 及以上 | 只用标准库 + `requests` |
 | 第三方包 | `requests` | 唯一依赖，脚本会用 `pip install --user` 自动装 |
 | `curl` | 任意版本 | 部署脚本用它做健康检查（macOS 自带） |
-| `bash` | 3.2+ | 脚本用的是 bash（macOS 自带的 3.2 就够） |
+| `bash` | 3.2+ | macOS/Linux 部署脚本用 bash；Windows 用 `scripts/deploy.ps1`（PowerShell 5.1+） |
 | `lsof` | 可选 | 仅用于端口占用检测与杀进程，没有则跳过 |
 | 网络 | 能访问 `qt.gtimg.cn` 与 `hq.sinajs.cn` | 行情源；不需要任何 API key |
 | 权限 | **普通用户即可** | 全程不用 `sudo`，不写系统目录 |
@@ -188,6 +188,43 @@ loginctl enable-linger "$USER"
 ```
 
 ---
+
+### 4.4 Windows（计划任务 / 实验性支持）
+
+Windows 走独立脚本，不用 bash：
+
+```powershell
+# 默认装到 %USERPROFILE%\simstock，端口 8131
+powershell -ExecutionPolicy Bypass -File scripts\deploy.ps1
+
+# 换目录与端口
+powershell -ExecutionPolicy Bypass -File scripts\deploy.ps1 -Home "D:\simstock" -Port 8132
+
+# 只装不注册计划任务
+powershell -ExecutionPolicy Bypass -File scripts\deploy.ps1 -NoService
+```
+
+它做的事与 `deploy.sh` 对齐：探测 Python → `pip install requests` → 复制文件（跳过 `data/`
+`reports/`）→ 写 `config.json` → 初始化账本 → 注册计划任务 `simstock-watchdog`（**只注册
+看门狗**，三个子服务由看门狗拉起）→ 轮询看板 60 秒 → 跑 `health_check.py`。
+
+**平台差异的处理方式**（都收在 `compat.py`）：
+
+| 能力 | macOS / Linux | Windows |
+|---|---|---|
+| 跨进程锁 | `fcntl.flock` | `msvcrt.locking` + 重试循环（模拟阻塞语义） |
+| 进程判活 | `os.kill(pid, 0)` | `OpenProcess` + `GetExitCodeProcess` |
+| 僵尸检测 | `/proc/<pid>/stat` 或 `ps -o stat=` | 无僵尸概念，恒 False |
+| 子进程脱离 | `start_new_session=True` | `DETACHED_PROCESS \| CREATE_NEW_PROCESS_GROUP` |
+| 控制台编码 | UTF-8 默认 | 入口 `reconfigure(encoding="utf-8")` |
+
+**已知限制（读之前先知道）**：
+- Windows 分支**未在真实 Windows 机器上长期验证**，`[待验证]` 标注处优先怀疑。
+- 计划任务只有「登录时启动 + 崩溃重启 3 次」，没有 launchd 的 `KeepAlive` 等价物；
+  机器重启后需要用户登录才会拉起。
+- 定时任务（8 条）仍需 agent 读 `tasks.json` 创建；没有 agent 平台时用 Windows
+  任务计划程序手工建，语法与 `rrule` 不同，不要照抄 cron。
+- 看板绑定在 `127.0.0.1`，Windows 防火墙一般不会拦本机回环，但若开了第三方防火墙需放行。
 
 ## 5. `--with-cron`：什么时候用，有什么风险
 

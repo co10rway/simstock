@@ -1,6 +1,6 @@
 # simstock · A 股纯模拟盘（paper trading）
 
-[![CI](https://github.com/co10rway/simstock/actions/workflows/ci.yml/badge.svg)](https://github.com/co10rway/simstock/actions/workflows/ci.yml)
+[![CI](https://github.com/co10rway/simstock/actions/workflows/ci.yml/badge.svg)](https://github.com/co10rway/simstock/actions/workflows/ci.yml) ![访客数](https://visitor-badge.laobi.icu/badge?page_id=co10rway.simstock&left_text=visitors&left_color=%23595959&right_color=%231283c3&logo=github) ![Stars](https://img.shields.io/github/stars/co10rway/simstock?style=for-the-badge&logo=github&logoColor=white&color=yellow)
 
 
 一句话：**在你自己电脑上跑一套 A 股自动交易与风控系统，初始资金 100 万，全部是模拟撮合——不接券商、不下真实订单、不产生任何真实资金流动。**
@@ -12,6 +12,8 @@
 > - 模拟撮合**按行情快照价成交**，不计滑点、不计流动性冲击、不计涨跌停无法成交、不计停牌与集合竞价的撮合细则。所以**这套模拟盘跑出来的收益数字必然比真实交易乐观**。
 > - 行情来自公开 HTTP 接口（腾讯 / 新浪），可能延迟、限流或缺字段；据此产生的任何决策与后果由使用者自负。
 > - 用之前请自己读一遍代码。它的定位是「一个能长期无人值守跑下去、每笔决策都能复盘的风控练习台」。
+
+> 访客数徽章由第三方服务 visitor-badge 渲染，统计的是本 README 页面的图片加载次数，与程序本体的运行数据无关。
 
 ---
 

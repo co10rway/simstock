@@ -326,6 +326,7 @@ crontab -l | sed -n '/simstock-managed begin/,/simstock-managed end/p'   # 应�
 | 行情全部取不到 | 源站限流 / 网络 / 需要降级 | `python3 -c "from data_fetch import get_quotes; print(get_quotes(['600519']))"`；腾讯失败会自动切新浪 |
 | 账户数字对不上 | 日结基准口径 | `day_pnl` 基准是**紧邻上一交易日**总资产，不是历史最高。查 `data/nav_history.csv` |
 | 同一持仓被卖两次 | flock 没生效 | 确认没有两个进程跑同一目录（`data/*.pid` 各只有一个）；`portfolio_lock()` 用 `fcntl.flock`，仅对**同一文件**有效，跨目录部署不会互斥 |
+| 同一服务跑了两份 | 单例锁被绕过 | `python3 health_check.py` 会列重复 pid；根因多为 `rm data/*.pid`（删了 flock 载体）或跨目录部署。别删这些文件，杀进程即可 |
 | launchd 装不上 | plist 里 python 路径不可执行 | `plutil -lint ~/Library/LaunchAgents/com.simstock.watchdog.plist`；确认 `$PY` 存在且可执行 |
 | systemd 装不上 | 无 user session | `systemctl --user status`；没有就用 `--no-service` + `nohup`，或 `loginctl enable-linger $USER`（提示用户执行，不要代替） |
 | cron 不触发 | 时区 / PATH | crontab 里 `CRON_TZ=Asia/Shanghai`；cron 环境 PATH 很短，命令里用 python 绝对路径 |

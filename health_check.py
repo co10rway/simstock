@@ -4,6 +4,7 @@
 作为模块 import 时不会执行任何检查——只暴露 run()。
 """
 import os
+import subprocess
 
 from compat import is_zombie as _is_zombie, pid_alive as _compat_pid_alive
 import sys
@@ -46,6 +47,36 @@ def _pid_alive(pid_path):
     return not (_is_zombie(pid) is True)     # 僵尸不算存活；None(无法判定)按存活处理
 
 
+def _running_copies(script):
+    """返回该脚本当前的进程 pid 列表；枚举不了返回 None（跳过，不误报）。
+
+    沙箱/受限环境里 ps 可能被拒（Operation not permitted），所以先用
+    pgrep -f 再退回 ps，两条都不行就当未知处理。
+    """
+    for cmd in (["pgrep", "-f", script], ["ps", "-axo", "pid=,command="]):
+        try:
+            r = subprocess.run(cmd, capture_output=True, text=True, timeout=10)
+        except (OSError, subprocess.SubprocessError):
+            continue
+        if r.returncode not in (0, 1) or not r.stdout.strip():
+            continue
+        pids = []
+        for line in r.stdout.splitlines():
+            line = line.strip()
+            if not line:
+                continue
+            if cmd[0] == "pgrep":
+                if line.isdigit():
+                    pids.append(int(line))
+                continue
+            head, _, cmdline = line.partition(" ")
+            if head.isdigit() and script in cmdline and "health_check" not in cmdline:
+                pids.append(int(head))
+        if pids or r.returncode == 1:
+            return pids
+    return None
+
+
 def run():
     """执行全部检查，返回退出码（0 通过 / 1 有问题）。"""
     c = _Checker()
@@ -54,6 +85,22 @@ def run():
     url = f"http://{CFG.host}:{CFG.port}/dashboard.html"
 
     c.section("进程")
+    # 重复实例检测：pid 文件只记最后一个写入者，被覆盖后旧的仍在跑就看不出来。
+    # 2026-12-21 16:40 两个看门狗同时启动，事后 live_monitor / intraday_monitor
+    # 各剩两份在跑，而 pid 文件全绿——必须从系统进程表反查实际份数。
+    dups, unknown = {}, []
+    for script in ("simstock_watchdog.py", "live_monitor.py",
+                   "intraday_monitor.py", "serve_dashboard.py"):
+        pids = _running_copies(script)
+        if pids is None:
+            unknown.append(script)
+        elif len(pids) > 1:
+            dups[script] = pids
+    if unknown and not dups:
+        print(f"  – 跳过重复实例检测（无法枚举进程：{', '.join(unknown)}）")
+    else:
+        c.check(not dups, f"各服务单实例（{dups if dups else '无重复'}）")
+
     for tag in ("live_monitor", "intraday_monitor"):
         c.check(_pid_alive(os.path.join(base, "data", f"{tag}.pid")), f"{tag} 存活")
 

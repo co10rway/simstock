@@ -16,8 +16,11 @@ import subprocess
 
 IS_WINDOWS = os.name == "nt"
 
-__all__ = ["IS_WINDOWS", "file_lock", "pid_alive", "is_zombie",
-           "spawn_kwargs", "ensure_utf8_stdout"]
+__all__ = ["IS_WINDOWS", "file_lock", "hold_process_lock", "pid_alive",
+           "is_zombie", "spawn_kwargs", "ensure_utf8_stdout"]
+
+# 进程级锁必须持有到进程退出，句柄存这里防止被 GC 关闭
+_HELD_LOCKS = {}
 
 
 # ---------------------------------------------------------------- 文件锁
@@ -64,6 +67,63 @@ def file_lock(f, exclusive=True):
         except OSError:
             pass
     return _release
+
+
+# ------------------------------------------------------- 进程级独占锁
+def hold_process_lock(path):
+    """抢占一个进程级独占锁，拿到返回 True 并持有到进程退出。
+
+    为什么不能「读 pid 文件 → 判断存活 → 写自己的 pid」：
+      - 那三步之间没有原子性，两个实例可以同时通过检查。2026-12-21 16:40
+        就出现过两个看门狗同时启动、各拉起一套服务，事后 live_monitor 与
+        intraday_monitor 各有两份在跑，pid 文件还被后启动的那份覆盖，
+        health_check 看 pid 文件全绿，看不出问题
+      - 进程崩溃后 pid 文件留在原地，可能挡住下次启动；pid 被系统复用给
+        无关进程时还会误判成「已在运行」
+
+    这里用内核锁：检查与占用是同一个原子操作，进程无论怎么退出锁都由
+    内核自动释放，不留残骸。注意**不要 rm 锁文件**——已持有者锁的是被删
+    inode，新进程在同一路径新建文件即可绕过互斥。
+
+    POSIX: fcntl.flock(LOCK_EX | LOCK_NB)
+    Windows: msvcrt.locking(LK_NBLCK, 1)，非阻塞 [待验证]
+
+    拿到后把当前 pid 写进文件，仅供 health_check 等观察用，不参与判定。
+    """
+    path = os.fspath(path)
+    d = os.path.dirname(path)
+    if d:
+        os.makedirs(d, exist_ok=True)
+    try:
+        f = open(path, "a+")
+    except OSError:
+        return False
+
+    if IS_WINDOWS:
+        import msvcrt
+        try:
+            f.seek(0)
+            msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+        except OSError:
+            f.close()
+            return False
+    else:
+        import fcntl
+        try:
+            fcntl.flock(f.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            f.close()
+            return False
+
+    try:
+        f.seek(0)
+        f.truncate()
+        f.write(str(os.getpid()))
+        f.flush()
+    except OSError:
+        pass
+    _HELD_LOCKS[path] = f
+    return True
 
 
 # ---------------------------------------------------------------- 进程状态

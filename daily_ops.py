@@ -13,6 +13,7 @@ from data_fetch import (get_quotes, get_index_quotes, market_breadth, market_new
                         money_flow, breadth_rows)
 from portfolio import Portfolio
 from intraday import PORTFOLIO_PATH, NAV_PATH
+from intraday import STOP_CONFIRM_SECONDS as _STOP_CONFIRM_SECONDS
 from reasoning import record as record_reason
 from universe import UNIVERSE, TACTICAL
 from config import CFG
@@ -128,8 +129,11 @@ def premarket():
     L.append("")
 
     L.append("## 当前持仓提醒")
-    L.append("- 盘中风控：成本 -4.2% 硬止损（浅区间需连续 2 次确认，跌破 -6% 立即执行）"
-             "／浮盈 +5% 后自当日高点回撤 2.5% 锁盈")
+    # 文案跟着 intraday.STOP_CONFIRM_SECONDS 走：12-21 起止损确认从
+    # 「连续 2 次轮询」改成「连续 60 秒」，盘前提示一直没同步，会误导读者
+    # 以为是按轮询次数计。这里直接引用常量，以后改参数提示自动跟上。
+    L.append(f"- 盘中风控：成本 -4.2% 硬止损（浅区间需连续 {_STOP_CONFIRM_SECONDS} 秒确认，"
+             "跌破 -6% 立即执行）／浮盈 +5% 后自当日高点回撤 2.5% 锁盈")
     L.append(f"- 持仓 {len(pf.positions)} 只，总资产估算 ¥{total:,.0f}")
     for code, pos in pf.positions.items():
         px = prices.get(code) or pos.get("last_price") or pos.get("avg_cost") or 0

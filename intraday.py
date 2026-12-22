@@ -14,7 +14,8 @@ import time
 import datetime as dt
 
 from data_fetch import get_quotes, get_index_quote, get_index_quotes
-from compat import pid_alive as _pid_alive, is_zombie as _is_zombie
+from compat import (pid_alive as _pid_alive, is_zombie as _is_zombie,
+                    hold_process_lock)
 from portfolio import Portfolio, portfolio_lock
 from reasoning import record as record_reason, log_work
 from universe import UNIVERSE, TACTICAL
@@ -134,24 +135,27 @@ def current_trade_date():
 
 # ---------------------------------------------------------------- 单例锁
 def singleton_lock(tag):
-    """防止同一长期进程被重复拉起导致双份风控/加仓。"""
+    """防止同一长期进程被重复拉起导致双份风控/加仓。
+
+    2026-12-22 起改用 compat.hold_process_lock（内核 flock）。旧实现是
+    「读 pid → 判存活 → 写 pid」三步，没有原子性：12-21 16:40 两个看门狗
+    同时通过检查、各拉起一套服务，事后 live_monitor 与 intraday_monitor
+    各有两份在跑，pid 文件被后启动的那份覆盖，从 pid 文件完全看不出来。
+    内核锁下检查即占用，进程崩溃也会自动释放，不留残骸。
+
+    返回锁文件路径（供日志/观察）；抢不到返回 None，调用方应直接退出。
+    """
     lock = os.path.join(BASE, "data", f"{tag}.pid")
+    if hold_process_lock(lock):
+        return lock
+    # 抢不到时把占用者读出来，便于排查
     try:
-        if os.path.exists(lock):
-            with open(lock) as f:
-                old = f.read().strip()
-            if old.isdigit():
-                # 僵尸进程对 os.kill(pid,0) 仍返回成功，必须二次判定，
-                # 否则服务被杀后新实例会被误判为「已有同类在跑」而退出（2026-12-21 实测）
-                if _pid_alive(int(old)) and not _is_zombie(int(old)):
-                    print(f"[singleton] 已有 {tag} 监控在运行 (pid {old})，本实例退出。")
-                    return None
-        os.makedirs(os.path.dirname(lock), exist_ok=True)
-        with open(lock, "w") as f:
-            f.write(str(os.getpid()))
-        return lock
-    except Exception:
-        return lock
+        with open(lock) as f:
+            other = f.read().strip()
+    except OSError:
+        other = "?"
+    print(f"[singleton] 已有 {tag} 监控在运行 (pid {other})，本实例退出。")
+    return None
 
 
 # ---------------------------------------------------------------- 日志

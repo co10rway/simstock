@@ -362,6 +362,8 @@ bash scripts/uninstall.sh --home ~/simstock --purge --yes   # 连数据一起删
 
 1. **停服务**：macOS `launchctl bootout` + 删 plist；Linux `systemctl --user disable --now` + 删 unit。
 2. **杀残留**：按 `data/*.pid` 杀 `live_monitor`/`intraday_monitor`；按 `config.py` 里的端口找 `serve_dashboard.py` 杀（**只杀命令行里确实是 `serve_dashboard.py` 的进程**，别的占用者跳过）；再 `pgrep -f simstock_watchdog.py` 收一遍。
+
+> **不要 `rm data/*.pid` 或 `data/watchdog.lock`**。这些文件是 flock 的载体：进程持有的是 inode，删掉文件后新进程会在同一路径新建一个，两份就都以为自己是唯一实例了（2026-12-22 排查时踩过一次）。要重启就杀进程，锁由内核自动释放；文件里的 pid 只是给 `health_check` 看的，不参与互斥判定。
 3. **清 cron**：删 `# simstock-managed begin/end` 之间的行，其他条目保留。
 4. **数据处理**：默认保留 `data/`、`reports/`、`config.json`；`--purge` 才删 `data/`、`reports/`、`dashboard.json`。**非 tty 下 `--purge` 必须配 `--yes`**，否则跳过删除并给出手动命令。
 
@@ -449,8 +451,9 @@ cd ~/simstock && python3 health_check.py; echo "exit=$?"
 │   ├── reasoning.jsonl         ← 决策留痕
 │   ├── worklog.jsonl           ← 成交流水文本
 │   ├── events.jsonl            ← 事件流（滚动 500 条）
-│   ├── live_monitor.pid        ← 单例锁
-│   ├── intraday_monitor.pid    ← 单例锁
+│   ├── live_monitor.pid        ← 单例锁（flock 持有，文件内 pid 仅供观察）
+│   ├── intraday_monitor.pid    ← 单例锁（同上）
+│   ├── watchdog.lock           ← 看门狗单例锁（同上）
 │   ├── watchdog.out.log        ← 看门狗自己的日志
 │   └── watchdog.err.log        ← 子进程 stderr（异常栈）
 ├── reports/

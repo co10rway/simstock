@@ -11,7 +11,8 @@ import socket
 import datetime as dt
 import subprocess
 
-from compat import ensure_utf8_stdout, is_zombie, pid_alive as _compat_pid_alive, spawn_kwargs
+from compat import (ensure_utf8_stdout, is_zombie, hold_process_lock,
+                    pid_alive as _compat_pid_alive, spawn_kwargs)
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 PY = "/opt/homebrew/bin/python3"
@@ -127,22 +128,19 @@ def is_running(name, script, use_pid):
 def main():
     ensure_utf8_stdout()
     os.makedirs(os.path.join(BASE, "data"), exist_ok=True)
-    # 单实例保护：历史上日志里出现过同一秒两条「看门狗启动」，说明曾同时
-    # 跑过两个实例；两个看门狗会重复拉起同一批服务，互相打架。
+    # 单实例保护：两个看门狗会重复拉起同一批服务，互相打架，还会留下
+    # 孤儿子进程各跑一份风控。旧实现是「读 pid → 判存活 → 写 pid」，三步
+    # 之间没有原子性，2026-12-21 16:40 就发生过两个实例同时通过检查
+    # （pid 66650 与 66658），事后 live_monitor / intraday_monitor 各剩两份。
+    # 改用 compat.hold_process_lock：内核 flock，检查即占用，退出自动释放。
     lock = os.path.join(BASE, "data", "watchdog.lock")
-    try:
-        if os.path.exists(lock):
-            try:
-                other = int(open(lock).read().strip())
-                if other != os.getpid():
-                    if _compat_pid_alive(other) and not is_zombie(other):
-                        log(f"已有看门狗在跑（pid {other}），本进程退出")
-                        return
-            except (ValueError, OSError):
-                pass
-        open(lock, "w").write(str(os.getpid()))
-    except Exception:
-        pass
+    if not hold_process_lock(lock):
+        try:
+            other = open(lock).read().strip()
+        except OSError:
+            other = "?"
+        log(f"已有看门狗在跑（pid {other}），本进程退出")
+        return
 
     log(f"看门狗启动（pid {os.getpid()}）")
     while True:

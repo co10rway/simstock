@@ -408,7 +408,7 @@ kill "$(lsof -ti tcp:8131)" 2>/dev/null
 
 **注意**：改 `port` 时必须先杀掉旧的 `serve_dashboard.py`，否则旧进程继续占着老端口，看门狗会以为服务没起、再拉一个新进程。
 
-改风控参数的**语义**先在架构文档里对照一遍（`docs/ARCHITECTURE.md` §5）：`intraday_stop_pct` 与 `hard_stop_pct` 必须是「浅线 < 深线」，`stop_confirm_polls` 小于 2 就等于取消了插针过滤。
+改风控参数的**语义**先在架构文档里对照一遍（`docs/ARCHITECTURE.md` §5）：`intraday_stop_pct` 与 `hard_stop_pct` 必须是「浅线 < 深线」，`stop_confirm_seconds` 设成 0 等于取消插针过滤；`stop_confirm_polls` 已废弃，改它不生效。
 
 ---
 

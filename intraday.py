@@ -14,6 +14,7 @@ import time
 import datetime as dt
 
 from data_fetch import get_quotes, get_index_quote, get_index_quotes
+from config import CFG
 from compat import (pid_alive as _pid_alive, is_zombie as _is_zombie,
                     hold_process_lock)
 from portfolio import Portfolio, portfolio_lock
@@ -27,7 +28,7 @@ NAV_PATH = os.path.join(BASE, "data", "nav_history.csv")
 # ---------------- 风控参数
 INTRADAY_STOP_PCT = 0.042      # 盘中硬止损：成本 -4.2%
 HARD_STOP_PCT = 0.06           # 深度止损：不计确认，直接卖
-STOP_CONFIRM_SECONDS = 60      # 浅止损区间：价格连续低于线 60 秒才确认（时间维度，与轮询频率解耦）
+STOP_CONFIRM_SECONDS = int(CFG.risk.get("stop_confirm_seconds", 60))   # 浅止损：连续低于线该秒数才确认
 # 旧参数：按「轮询次数」确认，与轮询间隔强耦合——两个进程（live 30s / intraday 300s）
 # 交替累加同一个 stop_streak，会让「2 次确认」实际变成 30 秒或 5 分钟。已废弃，仅留兼容读。
 STOP_CONFIRM_POLLS = 2

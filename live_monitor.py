@@ -15,14 +15,15 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from data_fetch import get_quotes
 from portfolio import Portfolio
 import intraday as intra
+from config import CFG
 from intraday import (PORTFOLIO_PATH, build_live, current_trade_date,
                       in_trading_session, now_hm, run_intraday_poll, singleton_lock)
 from snapshot import build as build_dashboard, emit_event
 from universe import UNIVERSE, TACTICAL
 
-SESSION_POLL_S = 10          # 交易时段 10 秒一轮（原 30 秒）：浅止损确认已改为时间维度，
+SESSION_POLL_S = int(CFG.schedule.get("session_poll_s", 10))   # 交易时段轮询节拍
                              # 与轮询频率解耦，加密不会改变策略松紧，只缩短止损滑点
-IDLE_POLL_S = 60
+IDLE_POLL_S = int(CFG.schedule.get("idle_poll_s", 60))       # 非交易时段轮询
 NEWS_INTERVAL_S = 180
 
 WATCH = [c for c, _ in (UNIVERSE + TACTICAL)]

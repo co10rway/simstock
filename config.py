@@ -25,7 +25,8 @@ DEFAULTS = {
     "risk": {
         "intraday_stop_pct": 0.042,     # 盘中硬止损 -4.2%
         "hard_stop_pct": 0.06,          # 深度止损 -6%，免确认
-        "stop_confirm_polls": 2,        # 浅止损区间连续确认次数
+        "stop_confirm_seconds": 60,     # 浅止损区间连续确认秒数（时间维度，与轮询频率解耦）
+        "stop_confirm_polls": 2,        # 已废弃：仅兼容读取，判定用 stop_confirm_seconds
         "trail_trigger_pct": 0.05,      # 浮盈 +5% 起启动移动止盈
         "trail_pullback_pct": 0.025,    # 自当日高点回撤 2.5% 锁盈
         "max_positions": 10,
@@ -50,7 +51,7 @@ DEFAULTS = {
         "buy_min_vol_ratio": 1.2,       # 收盘调入的最低量比
     },
     "schedule": {
-        "session_poll_s": 30,           # 交易时段轮询（真实风控节拍）
+        "session_poll_s": 10,           # 交易时段轮询（真实风控节拍；浅止损按秒确认，故可压到 10s）
         "idle_poll_s": 60,              # 非交易时段轮询
         "intraday_poll_s": 300,         # 保险线轮询
         "watchdog_interval_s": 60,      # 看门狗检查间隔

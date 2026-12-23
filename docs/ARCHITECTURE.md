@@ -104,7 +104,7 @@ portfolio.json  journal_*.jsonl  reasoning.jsonl  dashboard.json
 
 要点：
 
-- **行情一次打包，不做 N+1**：`data_fetch.BATCH = 50`；盘中 30 秒一轮，请求数是硬约束。指数（`sh000001`/`sz399001`/`sz399006`）走同一个 `get_quotes`。
+- **行情一次打包，不做 N+1**：`data_fetch.BATCH = 50`；盘中 10 秒一轮，请求数是硬约束。指数（`sh000001`/`sz399001`/`sz399006`）走同一个 `get_quotes`。
 - **零价防护**：`price == 0`（盘前、停牌、集合竞价前）时退回 `prev_close`，并把 `chg`/`chg_pct` 置 `None`——`None` 的语义是「无意义」，不是「0%」。这一层在 `_get_quotes_tencent` / `_get_quotes_sina` 各自实现，两源口径一致。若连昨收都没有，该条直接丢弃。
 - **降级是自动的**：`_get_quotes_tencent` 返回 `None`（网络异常、响应里没有 `v_`）时 `get_quotes` 整体切新浪。新浪源天然缺 `vol_ratio`/`turnover`/`pe`，所以**降级期间突破加仓会整体失效**（`chg_pct` 够了也判不出量比），这是刻意的保守取舍，不是 bug。
 - **写盘全是原子替换**：`portfolio.save()` 与 `snapshot.build()` 都先写 `<path>.tmp` 再 `os.replace()`。读者永远不会读到半个 JSON。
@@ -192,7 +192,8 @@ day_pnl = total - prev_total
 |---|---|---|
 | `intraday_stop_pct` | 0.042 | 盘中硬止损线 |
 | `hard_stop_pct` | 0.06 | 深度止损线，**免确认**立即执行 |
-| `stop_confirm_polls` | 2 | 浅止损区间需要的连续确认次数 |
+| `stop_confirm_seconds` | 60 | 浅止损区间需要的连续确认秒数（时间维度，与轮询频率解耦） |
+| ~~`stop_confirm_polls`~~ | 2 | 已废弃，仅兼容读取 |
 | `trail_trigger_pct` | 0.05 | 移动止盈的浮盈起配线 |
 | `trail_pullback_pct` | 0.025 | 自**当日最高**的回撤幅度 |
 | `max_positions` | 10 | 最多持仓只数 |
@@ -241,7 +242,7 @@ day_pnl = total - prev_total
 |---|---|---|
 | 交易时段 | 09:30–11:30、13:00–15:00 | `config.sessions` → `intraday.TRADING_SESSIONS` |
 | 周末 | 硬编码为非交易日 | `intraday.in_trading_session()` 里 `now.weekday() >= 5` |
-| 交易时段轮询 | 30s | `schedule.session_poll_s` → `live_monitor.SESSION_POLL_S` |
+| 交易时段轮询 | 10s | `schedule.session_poll_s` → `live_monitor.SESSION_POLL_S` |
 | 闲时轮询 | 60s | `schedule.idle_poll_s` → `live_monitor.IDLE_POLL_S` |
 | 保险线轮询 | 300s | `schedule.intraday_poll_s` → `intraday_monitor.POLL_INTERVAL` |
 | 看门狗间隔 | 60s | `schedule.watchdog_interval_s` → `simstock_watchdog.WATCHDOG_INTERVAL` |

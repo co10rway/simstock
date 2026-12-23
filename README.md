@@ -143,7 +143,8 @@ python3 intraday_monitor.py --snap
 | `fees.lot` | `100` | 整手股数 |
 | `risk.intraday_stop_pct` | `0.042` | 盘中硬止损线 -4.2% |
 | `risk.hard_stop_pct` | `0.06` | 深度止损 -6%，免确认 |
-| `risk.stop_confirm_polls` | `2` | 浅止损区间需要的连续确认次数 |
+| `risk.stop_confirm_seconds` | `60` | 浅止损区间需要的连续确认秒数 |
+| ~~`risk.stop_confirm_polls`~~ | `2` | 已废弃，仅兼容读取 |
 | `risk.trail_trigger_pct` | `0.05` | 移动止盈启动线（浮盈 +5%） |
 | `risk.trail_pullback_pct` | `0.025` | 自当日最高回撤 2.5% 锁盈 |
 | `risk.max_positions` | `10` | 最多持仓只数 |

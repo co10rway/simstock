@@ -1,6 +1,6 @@
 # simstock · A 股纯模拟盘（paper trading）
 
-[![CI](https://github.com/co10rway/simstock/actions/workflows/ci.yml/badge.svg)](https://github.com/co10rway/simstock/actions/workflows/ci.yml) ![访客数](https://visitor-badge.laobi.icu/badge?page_id=co10rway.simstock&left_text=visitors&left_color=%23595959&right_color=%231283c3&logo=github) ![Stars](https://img.shields.io/github/stars/co10rway/simstock?style=for-the-badge&logo=github&logoColor=white&color=yellow)
+[![CI](https://github.com/co10rway/simstock/actions/workflows/ci.yml/badge.svg)](https://github.com/co10rway/simstock/actions/workflows/ci.yml) ![访客数](https://hits.sh/github.com/co10rway/simstock.svg?label=visitors&color=1283c3) ![Stars](https://img.shields.io/github/stars/co10rway/simstock?style=for-the-badge&logo=github&logoColor=white&color=yellow)
 
 
 一句话：**在你自己电脑上跑一套 A 股自动交易与风控系统，初始资金 100 万，全部是模拟撮合——不接券商、不下真实订单、不产生任何真实资金流动。**

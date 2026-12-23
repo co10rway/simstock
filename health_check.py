@@ -47,13 +47,20 @@ def _pid_alive(pid_path):
     return not (_is_zombie(pid) is True)     # 僵尸不算存活；None(无法判定)按存活处理
 
 
-def _running_copies(script):
+def _running_copies(script, base):
     """返回该脚本当前的进程 pid 列表；枚举不了返回 None（跳过，不误报）。
 
     沙箱/受限环境里 ps 可能被拒（Operation not permitted），所以先用
     pgrep -f 再退回 ps，两条都不行就当未知处理。
+
+    匹配串用**绝对路径**而不是裸文件名：`grep live_monitor.py`、编辑器、
+    以及包着 health_check 自己的那条 bash 命令行里都会出现脚本名，
+    用文件名匹配会把它们也算成一个实例（2026-12-23 自检过一次假阳性）。
+    再把自身与父进程排除，父进程往往就是命令行里带这些名字的 shell。
     """
-    for cmd in (["pgrep", "-f", script], ["ps", "-axo", "pid=,command="]):
+    needle = os.path.join(base, script)
+    skip = {os.getpid(), os.getppid()}
+    for cmd in (["pgrep", "-f", needle], ["ps", "-axo", "pid=,command="]):
         try:
             r = subprocess.run(cmd, capture_output=True, text=True, timeout=10)
         except (OSError, subprocess.SubprocessError):
@@ -66,11 +73,12 @@ def _running_copies(script):
             if not line:
                 continue
             if cmd[0] == "pgrep":
-                if line.isdigit():
+                if line.isdigit() and int(line) not in skip:
                     pids.append(int(line))
                 continue
             head, _, cmdline = line.partition(" ")
-            if head.isdigit() and script in cmdline and "health_check" not in cmdline:
+            if (head.isdigit() and needle in cmdline
+                    and int(head) not in skip):
                 pids.append(int(head))
         if pids or r.returncode == 1:
             return pids
@@ -91,7 +99,7 @@ def run():
     dups, unknown = {}, []
     for script in ("simstock_watchdog.py", "live_monitor.py",
                    "intraday_monitor.py", "serve_dashboard.py"):
-        pids = _running_copies(script)
+        pids = _running_copies(script, base)
         if pids is None:
             unknown.append(script)
         elif len(pids) > 1:

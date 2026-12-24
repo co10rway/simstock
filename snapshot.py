@@ -111,10 +111,22 @@ def build(pf, prices=None, names=None, quotes=None, notes="纯模拟盘，非投
 
     # ---- 成交
     def _t(t):
-        return {"date": t.get("date"), "time": t.get("time"), "code": t.get("code"),
+        note = t.get("note", "") or ""
+        # 收盘价调仓（收盘调入/调出/零碎仓整理）按 15:00 收盘价成交，但脚本在
+        # 15:35 日结时才记账。旧记录把记账时刻（15:35/15:49）写进了 time，
+        # 在「历史成交」里看着像盘后交易——这里把成交时刻还原成 15:00:00，
+        # 原记账时刻留在 booked_at，不改动 data/ 里的原始记录。
+        basis = t.get("fill_basis") or (
+            "close" if note.startswith("收盘") or note.startswith("零碎仓") else "realtime")
+        tm = t.get("time")
+        booked = t.get("booked_at")
+        if basis == "close" and not booked and tm and tm > "15:00:00":
+            booked, tm = tm, "15:00:00"
+        return {"date": t.get("date"), "time": tm, "booked_at": booked,
+                "fill_basis": basis, "code": t.get("code"),
                 "name": t.get("name"), "side": t.get("side"), "shares": t.get("shares"),
                 "price": _r(t.get("price"), 3), "amount": _r(t.get("amount")),
-                "note": t.get("note", "")}
+                "note": note}
 
     trades_today = [_t(t) for t in pf.trades if t.get("date") == today]
     all_trades = [_t(t) for t in pf.trades][-100:][::-1]

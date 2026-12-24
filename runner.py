@@ -29,6 +29,7 @@ BUY_TOP_N = int(_C["buy_top_n"])               # 收盘最多新开几只
 BUY_MIN_CHG_PCT = _C["buy_min_chg_pct"]        # 收盘调入的最低当日涨幅（%）
 BUY_MIN_VOL_RATIO = _C["buy_min_vol_ratio"]    # 收盘调入的最低量比
 BUY_MIN_BREADTH_RATIO = _C.get("buy_min_breadth_ratio", 0.8)  # 弱市闸门：涨跌比低于它不新开仓
+CLOSE_PRICE_TIME = "15:00:00"   # 收盘价调仓的成交时刻（15:35 日结记账，见 portfolio.buy/sell 的 price_time）
 
 
 def close_rebalance(pf, date, prices, qmap):
@@ -54,7 +55,8 @@ def close_rebalance(pf, date, prices, qmap):
         under = (idx_chg - q["chg_pct"]) if idx_chg is not None else 0
         if pc <= SELL_WEAK_MIN_LOSS and under >= WEAK_UNDERPERF:
             t = pf.sell(code, pos["name"], date, px,
-                        note=f"收盘调出：浮亏{pc*100:.1f}% 跑输指数{under:.1f}pct")
+                        note=f"收盘调出：浮亏{pc*100:.1f}% 跑输指数{under:.1f}pct",
+                        price_time=CLOSE_PRICE_TIME)
             if t:
                 acts.append(t)
                 notes.append(f"卖出 {pos['name']}({code}) {t['shares']}股 @{px:.2f}")
@@ -91,7 +93,8 @@ def close_rebalance(pf, date, prices, qmap):
         cost = pos.get("avg_cost") or 0
         pc = (q["price"] / cost - 1) if cost else 0
         t = pf.sell(code, pos["name"], date, q["price"],
-                    note=f"零碎仓整理：市值¥{mv:,.0f} 低于门槛¥{small_floor:,.0f}")
+                    note=f"零碎仓整理：市值¥{mv:,.0f} 低于门槛¥{small_floor:,.0f}",
+                    price_time=CLOSE_PRICE_TIME)
         if t:
             acts.append(t)
             notes.append(f"整理零碎仓 卖出 {pos['name']}({code}) {t['shares']}股 @{q['price']:.2f}")
@@ -155,7 +158,8 @@ def close_rebalance(pf, date, prices, qmap):
             shares = int(per / px // 100 * 100)
             if shares < 100:
                 break
-            t = pf.buy(code, name, date, px, shares, note=f"收盘调入：涨{chg:.1f}%")
+            t = pf.buy(code, name, date, px, shares, note=f"收盘调入：涨{chg:.1f}%",
+                       price_time=CLOSE_PRICE_TIME)
             if t:
                 acts.append(t)
                 room -= t["amount"]

@@ -142,8 +142,14 @@ class Portfolio:
             return max(0, held - int(tb.get("shares", 0)))
         return held
 
-    def buy(self, code, name, date, price, shares, note=""):
-        """按整手买入。现金不足时自动缩量到可负担的整手数，买不到一手返回 None。"""
+    def buy(self, code, name, date, price, shares, note="", price_time=None):
+        """按整手买入。现金不足时自动缩量到可负担的整手数，买不到一手返回 None。
+
+        price_time：这笔成交价的所属时刻。收盘价调仓在 15:35 日结时才记账，
+        若把记账时刻写进 time，历史成交里就会看到 15:35/15:49 这类盘后时间，
+        看着像盘后交易。传入 price_time="15:00:00" 时：time 记成交价时刻，
+        booked_at 记实际记账时刻，fill_basis="close" 标为收盘价成交。
+        """
         if not price or price <= 0:
             return None
         shares = int(shares // LOT * LOT)
@@ -181,11 +187,19 @@ class Portfolio:
              "code": code, "name": name, "side": "BUY", "shares": shares,
              "price": round(price, 3), "amount": round(amount, 2),
              "fee": round(fee, 2), "note": note}
+        if price_time:
+            t["booked_at"] = t["time"]
+            t["time"] = price_time
+            t["fill_basis"] = "close"
         self.trades.append(t)
         return t
 
-    def sell(self, code, name, date, price, shares=None, note=""):
-        """卖出。shares 为 None 时清仓当日可卖部分。"""
+    def sell(self, code, name, date, price, shares=None, note="", price_time=None):
+        """卖出。shares 为 None 时清仓当日可卖部分。
+
+        price_time 语义同 buy()：收盘价调仓传 "15:00:00"，避免把 15:35 的
+        记账时刻当成成交时间写进历史成交。
+        """
         pos = self.positions.get(code)
         if not pos or not price or price <= 0:
             return None
@@ -219,6 +233,10 @@ class Portfolio:
              "price": round(price, 3), "amount": round(amount, 2),
              "fee": round(fee, 2), "note": note,
              "cost": round(cost_basis, 3), "realized_pnl": round(realized, 2)}
+        if price_time:
+            t["booked_at"] = t["time"]
+            t["time"] = price_time
+            t["fill_basis"] = "close"
         self.trades.append(t)
         return t
 

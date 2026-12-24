@@ -106,11 +106,35 @@ def pid_alive(tag):
     return not z                         # POSIX 僵尸对信号 0 仍返回成功，必须二次判定
 
 
+# 子进程 stdout 落到各自的 out.log（AGENTS.md §5 排查时要看这些文件）。
+# 旧实现 stdout=DEVNULL：看门狗拉起的 live_monitor / intraday_monitor 的启动横幅、
+# 每轮结果、轮询异常全部被丢掉，data/*.out.log 停在「手工跑的那一次」——
+# 2026-12-23 自检实测 live.out.log 停在 12-21、intraday.out.log 停在 12-15，
+# 而当时进程是 12-23 08:57 刚拉起的，日志看着正常其实全是旧内容。
+CHILD_LOGS = {
+    "live_monitor.py": "live.out.log",
+    "intraday_monitor.py": "intraday.out.log",
+    "serve_dashboard.py": "dash.out.log",
+}
+CHILD_LOG_MAX = 1_000_000      # 单文件 1MB 上限，超了轮转成 .1
+
+
+def _child_log_path(script):
+    name = CHILD_LOGS.get(script, script.replace(".py", ".out.log"))
+    return os.path.join(BASE, "data", name)
+
+
 def spawn(script):
     try:
-        with open(ERR, "a") as ef:
+        out_path = _child_log_path(script)
+        try:
+            if os.path.exists(out_path) and os.path.getsize(out_path) > CHILD_LOG_MAX:
+                os.replace(out_path, out_path + ".1")
+        except OSError:
+            pass
+        with open(out_path, "a") as of, open(ERR, "a") as ef:
             proc = subprocess.Popen([PY, os.path.join(BASE, script)], cwd=BASE,
-                                    env=ENV, stdout=subprocess.DEVNULL, stderr=ef,
+                                    env=ENV, stdout=of, stderr=ef,
                                     **spawn_kwargs())
             _CHILDREN[proc.pid] = proc
         return True

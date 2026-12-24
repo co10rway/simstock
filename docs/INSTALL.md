@@ -455,7 +455,10 @@ cd ~/simstock && python3 health_check.py; echo "exit=$?"
 │   ├── intraday_monitor.pid    ← 单例锁（同上）
 │   ├── watchdog.lock           ← 看门狗单例锁（同上）
 │   ├── watchdog.out.log        ← 看门狗自己的日志
-│   └── watchdog.err.log        ← 子进程 stderr（异常栈）
+│   ├── watchdog.err.log        ← 子进程 stderr（异常栈）
+│   ├── live.out.log            ← live_monitor 的 stdout（看门狗拉起后写这里）
+│   ├── intraday.out.log        ← intraday_monitor 的 stdout
+│   └── dash.out.log            ← serve_dashboard 的 stdout
 ├── reports/
 │   ├── report_YYYY-MM-DD.md    ← 每日日报
 │   └── report_latest.md

@@ -200,19 +200,25 @@ class Portfolio:
         amount = price * shares
         fee = self._fee_sell(amount)
         self.cash += (amount - fee)
+        cost_basis = pos["avg_cost"]
+        realized = (price - cost_basis) * shares - fee
         pos["shares"] -= shares
         # 已实现盈亏（用于复盘，不影响现金）
-        pos["realized_pnl"] = round(pos.get("realized_pnl", 0.0)
-                                    + (price - pos["avg_cost"]) * shares - fee, 2)
+        pos["realized_pnl"] = round(pos.get("realized_pnl", 0.0) + realized, 2)
         if pos["shares"] <= 0:
             self.positions.pop(code, None)
         else:
             pos["last_price"] = price
             pos["last_date"] = date
+        # 成交记录带上「这笔卖出的已实现盈亏 + 成本」：以前 realized_pnl 只挂在
+        # 持仓对象上，卖光后持仓被 pop 掉，已实现盈亏就跟着消失了，日报里
+        # 只能看到浮动盈亏，看不清亏在哪些止损/调出上（12-17 那种单日 -0.96%
+        # 的亏损天，报告里找不到「已实现」这一栏）。
         t = {"date": date, "time": dt.datetime.now().strftime("%H:%M:%S"),
              "code": code, "name": name, "side": "SELL", "shares": shares,
              "price": round(price, 3), "amount": round(amount, 2),
-             "fee": round(fee, 2), "note": note}
+             "fee": round(fee, 2), "note": note,
+             "cost": round(cost_basis, 3), "realized_pnl": round(realized, 2)}
         self.trades.append(t)
         return t
 

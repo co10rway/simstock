@@ -170,7 +170,8 @@ python3 intraday_monitor.py --snap
 | `close.weak_underperf` | `2.0` | 收盘调出：跑输指数超过该百分点视为弱势 |
 | `close.sell_weak_min_loss` | `-0.01` | 收盘调出：浮亏超过 1% 才砍 |
 | `close.buy_top_n` | `2` | 收盘最多新开几只 |
-| `schedule.session_poll_s` | `30` | 交易时段轮询间隔 |
+| `close.buy_min_breadth_ratio` | `0.8` | 弱市闸门：全A涨跌比低于该值，收盘不再新开仓（设 0 关闭） |
+| `schedule.session_poll_s` | `10` | 交易时段轮询间隔 |
 | `schedule.idle_poll_s` | `60` | 非交易时段轮询间隔 |
 | `schedule.intraday_poll_s` | `300` | 保险线轮询间隔 |
 | `schedule.watchdog_interval_s` | `60` | 看门狗巡检间隔 |

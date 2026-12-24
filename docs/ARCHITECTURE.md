@@ -255,7 +255,7 @@ day_pnl = total - prev_total
 
 | 项 | 现状 | 影响 |
 |---|---|---|
-| `runner.py` 收盘买入门槛 | `chg_pct < 1.5`、`vol_ratio < 1.2` 是函数内字面量 | `config.close` 只暴露 `weak_underperf` / `sell_weak_min_loss` / `buy_top_n`，要调这两个门槛得改代码 |
+| `runner.py` 收盘买入门槛 | 已改为读 `config.close`：`buy_min_chg_pct` / `buy_min_vol_ratio` / `buy_min_breadth_ratio` | 三个都能在 `config.json` 调；`buy_min_breadth_ratio` 是弱市闸门，设 0 关闭 |
 | `reasoning.py` 的落盘目录 | 用 `os.path.dirname(__file__)/data`，**没走** `CFG.home` / `SIMSTOCK_HOME` | 代码目录与运行目录相同时无差别；只有把 `SIMSTOCK_HOME` 指到第三个位置时，`reasoning.jsonl`/`worklog.jsonl` 会落到代码目录 |
 | `schedule.news_interval_s` | 读进 `live_monitor.NEWS_INTERVAL_S`，但**没有任何代码使用** | 当前没有资讯/新闻模块，改它没有效果 |
 | `currency` | 在 `DEFAULTS` 里，**没有代码读取** | 纯占位，改它没有效果 |

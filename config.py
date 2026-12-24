@@ -49,6 +49,7 @@ DEFAULTS = {
         "buy_top_n": 2,                 # 收盘最多新开几只
         "buy_min_chg_pct": 1.5,         # 收盘调入的最低当日涨幅（%）
         "buy_min_vol_ratio": 1.2,       # 收盘调入的最低量比
+        "buy_min_breadth_ratio": 0.8,   # 全A涨跌比低于该值视为弱市：收盘不再新开仓；设 0 关闭闸门
     },
     "schedule": {
         "session_poll_s": 10,           # 交易时段轮询（真实风控节拍；浅止损按秒确认，故可压到 10s）

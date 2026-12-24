@@ -125,6 +125,30 @@ def build_report(pf, date, prices, notes, acts, idx_txt, qmap=None, idx_chg=None
         L.append("当前空仓。")
     L.append("")
 
+    # ---- 已实现盈亏（只统计带 realized_pnl 的卖出；旧成交没这个字段）
+    # 以前 realized_pnl 只挂在持仓对象上，卖光就被 pop 掉，日报里只有浮动盈亏，
+    # 看不见「止损/调出到底落地了多少亏损」。12-17 单日 -0.96% 就是这种情况。
+    sells_real = [t for t in pf.trades
+                  if t.get("side") == "SELL" and t.get("realized_pnl") is not None]
+    if sells_real:
+        tot_real = sum(t["realized_pnl"] for t in sells_real)
+        wins = [t for t in sells_real if t["realized_pnl"] > 0]
+        losses = [t for t in sells_real if t["realized_pnl"] <= 0]
+        L.append(f"## 已实现盈亏（{len(sells_real)} 笔卖出，合计 {tot_real:+,.2f}）")
+        L.append("| 日期 | 代码 | 名称 | 股数 | 成本 | 卖出价 | 已实现盈亏 | 备注 |")
+        L.append("|---|---|---|---|---|---|---|---|")
+        for t in sells_real[-10:]:
+            L.append(f"| {t.get('date')} | {t['code']} | {t['name']} | {t['shares']} | "
+                     f"{t.get('cost', 0):.2f} | {t['price']:.2f} | {t['realized_pnl']:+,.2f} | "
+                     f"{t.get('note', '')} |")
+        avg_win = (sum(t["realized_pnl"] for t in wins) / len(wins)) if wins else 0.0
+        avg_loss = (sum(t["realized_pnl"] for t in losses) / len(losses)) if losses else 0.0
+        L.append(f"- 盈利 {len(wins)} 笔 / 亏损 {len(losses)} 笔；平均盈利 {avg_win:+,.2f}，"
+                 f"平均亏损 {avg_loss:+,.2f}（已扣卖出费用）")
+        L.append("- 说明：此表只统计带 realized_pnl 的卖出成交（本版本起的记录）；"
+                 "更早的卖出没有该字段，不计入。")
+        L.append("")
+
     # ---- 净值
     L.append("## 近 5 个交易日净值")
     dates = sorted(pf.daily)[-5:]
@@ -159,6 +183,14 @@ def _review(pf, date, prices, trades_today, rec, idx_txt):
 
     fees = sum(t.get("fee", 0) or 0 for t in trades_today)
     out.append(f"- 今日交易成本合计 ¥{fees:,.2f}（佣金 0.025% 最低 5 元 + 卖出印花税 0.05%）。")
+
+    sells_real = [t for t in pf.trades
+                  if t.get("side") == "SELL" and t.get("realized_pnl") is not None]
+    if sells_real:
+        tot = sum(t["realized_pnl"] for t in sells_real)
+        n_w = len([t for t in sells_real if t["realized_pnl"] > 0])
+        out.append(f"- 累计已实现盈亏 {tot:+,.2f}（{len(sells_real)} 笔卖出，其中盈利 {n_w} 笔，"
+                   f"已扣费用）。这部分是止损/调出落地的亏损，与持仓浮动盈亏是两笔账。")
 
     pos_pct = rec.get("market_value", 0) / rec.get("total", 1) * 100 if rec.get("total") else 0
     if pos_pct >= 63:

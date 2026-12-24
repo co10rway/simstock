@@ -11,7 +11,7 @@ import datetime as dt
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from data_fetch import get_quotes, get_index_quote
+from data_fetch import get_quotes, get_index_quote, market_breadth
 from portfolio import Portfolio, portfolio_lock
 from reasoning import record as record_reason, log_work
 from universe import UNIVERSE, TACTICAL
@@ -28,6 +28,7 @@ SELL_WEAK_MIN_LOSS = _C["sell_weak_min_loss"]  # 弱势且浮亏超过该阈值�
 BUY_TOP_N = int(_C["buy_top_n"])               # 收盘最多新开几只
 BUY_MIN_CHG_PCT = _C["buy_min_chg_pct"]        # 收盘调入的最低当日涨幅（%）
 BUY_MIN_VOL_RATIO = _C["buy_min_vol_ratio"]    # 收盘调入的最低量比
+BUY_MIN_BREADTH_RATIO = _C.get("buy_min_breadth_ratio", 0.8)  # 弱市闸门：涨跌比低于它不新开仓
 
 
 def close_rebalance(pf, date, prices, qmap):
@@ -109,6 +110,22 @@ def close_rebalance(pf, date, prices, qmap):
                           code=code, name=pos["name"], price=q["price"])
 
     # ---- 2) 买入：当日强势 + 量能配合，且不是今日已卖出
+    # 弱市闸门：全A涨跌比低于阈值时不新开仓（与盘中突破「弱市收紧门槛」同向）。
+    # 依据（12-16~12-23 的 6 笔收盘调入）：弱市日买入的 4 笔全部亏损——
+    #   12-16 涨跌比 0.38 买通威（次日 -2.7%）、赣锋（次日 -1.0%）
+    #   12-22 0.26 买汾酒（至今 -0.9%）、12-23 0.16 买招行（至今 -0.8%）
+    # 非弱市日的 2 笔是歌尔（+7.2% 锁盈）与中兴（−3.0%）。样本仅 6 笔，
+    # 是「减少逆风下的追高」的防守闸门，不是收益保证；设 0 可关。
+    # 广度取不到时闸门不生效（fail-open），避免行情源故障把调仓整段停掉。
+    if BUY_MIN_BREADTH_RATIO > 0 and len(pf.positions) < MAX_POSITIONS:
+        br = market_breadth(force=True)
+        ratio = (br or {}).get("ratio")
+        if ratio is None:
+            notes.append("全A涨跌比不可用：弱市闸门本次未生效")
+        elif ratio < BUY_MIN_BREADTH_RATIO:
+            notes.append(f"弱市不再新开仓：全A涨跌比 {ratio} < {BUY_MIN_BREADTH_RATIO}，跳过收盘调入")
+            return acts, notes
+
     if len(pf.positions) < MAX_POSITIONS:
         total = pf.total_assets(prices)
         room = total * MAX_POSITION_PCT - pf.market_value(prices)

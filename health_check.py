@@ -150,6 +150,23 @@ def run():
     c.check(pf.cash >= 0, f"现金非负（¥{pf.cash:,.2f}）")
     c.check(all(p["shares"] % 100 == 0 for p in pf.positions.values()), "持仓均为 100 股整手")
 
+    # 盘中成交时间不能越界：实时单必须落在 09:30-11:30 / 13:00-15:00。
+    # 收盘价调仓（备注以「收盘/零碎仓」开头，或带 fill_basis='close'）按 15:00 收盘价
+    # 成交、15:35 日结才记账，不在此列——2026-12-24 曾把 15:35/15:49 的记账时刻显示成
+    # 成交时间，看着像盘后交易；这里加一道回归检查，防止再出现越界的实时成交时间。
+    outside = []
+    for t in pf.trades:
+        note = t.get("note", "") or ""
+        basis = t.get("fill_basis") or (
+            "close" if note.startswith("收盘") or note.startswith("零碎仓") else "realtime")
+        if basis == "close":
+            continue
+        tm = (t.get("time") or "")[:8]
+        if not ("09:30:00" <= tm <= "11:30:00" or "13:00:00" <= tm <= "15:00:00"):
+            outside.append(f"{t.get('date')} {tm} {t.get('code')}")
+    c.check(not outside, "盘中成交时间均在交易时段内"
+            + (f"（越界：{', '.join(outside)}）" if outside else "（无越界）"))
+
     print()
     if c.ok:
         print("[自检通过]")

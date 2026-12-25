@@ -172,7 +172,8 @@ def premarket():
     L.append("")
 
     L.append("---")
-    L.append(f"> 生成时间 {dt.datetime.now():%Y-%m-%d %H:%M:%S}。盘中 30 秒一轮实时风控，"
+    _poll = CFG.schedule.get("session_poll_s", 10)
+    L.append(f"> 生成时间 {dt.datetime.now():%Y-%m-%d %H:%M:%S}。盘中 {_poll} 秒一轮实时风控，"
              f"定时点（10:05/10:30/13:30/14:00/14:30）另做一次显式检查。")
     L.append("> 盘前早报供模拟盘运营参考，非投资建议。")
 

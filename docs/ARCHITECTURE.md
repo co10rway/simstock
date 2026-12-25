@@ -211,7 +211,7 @@ day_pnl = total - prev_total
 1. **跨日重置**：进决策时若 `pos["last_date"] != date`，先把 `tod_high` 与 `stop_streak` 归零，再参与 `max()`。日期来自 `current_trade_date()`（取行情日期，与系统日期相差 >1 天才退回系统日期），保证长跑进程跨日后不会把成交和基准记到旧日期。
 2. **采用行情 `high` 字段**：`tod_high = max(旧值, q["high"], px)`。`q["high"]` 是交易所当日最高，不受采样密度影响；采样价 `px` 只是补充（新浪源也有 `high`，`p[4]`）。
 
-**结论：精度来自基准正确，不是来自更高的轮询频率。** 把 30 秒压到 3 秒，也补不回两次轮询之间的冲高；但基准取对了，30 秒足够。
+**结论：精度来自基准正确，不是来自更高的轮询频率。** 把轮询间隔压到 3 秒，也补不回两次轮询之间的冲高；但基准取对了，10 秒一轮足够。
 
 ### 5.2 两段止损：为什么不是「穿透即卖」
 
@@ -221,10 +221,10 @@ day_pnl = total - prev_total
 
 | 区间 | 条件 | 行为 |
 |---|---|---|
-| 浅止损 | `-6% < 浮亏 ≤ -4.2%` | 要求 `stop_streak >= 2`，即**连续两次轮询都在线下**；30 秒节拍下约 60 秒确认 |
+| 浅止损 | `-6% < 浮亏 ≤ -4.2%` | 记下首次跌破时刻 `stop_since`，**连续 `stop_confirm_seconds`（默认 60 秒）都在线下**才确认；按时间不按轮询次数 |
 | 深度止损 | `浮亏 ≤ -6%` | `deep=True`，**免确认**立即卖 |
 
-`stop_streak` 只要有一次回到线上就归零，所以「打穿又收回」不会累积。反过来，`deep` 不加确认是刻意的：跌幅到 -6% 说明趋势已经走坏，等待反而扩大损失。`STOP_CONFIRM_POLLS` 与 `HARD_STOP_PCT` 都是 `config.json` 里的键，改完重启 `live_monitor` / `intraday_monitor` 生效。
+`stop_since` 只要有一次回到线上就清零，所以「打穿又收回」不会累积（`stop_streak` 字段仅为展示/兼容保留）。反过来，`deep` 不加确认是刻意的：跌幅到 -6% 说明趋势已经走坏，等待反而扩大损失。`risk.stop_confirm_seconds` 在 `config.json` 的 `risk` 段（`stop_confirm_polls` 已废弃）；止损线 `INTRADAY_STOP_PCT`（-4.2%）与 `HARD_STOP_PCT`（-6%）是 `intraday.py` 里的常量。改完重启 `live_monitor` / `intraday_monitor` 生效。
 
 ### 5.3 突破加仓的门槛
 

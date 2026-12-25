@@ -94,7 +94,7 @@ PY
 
 **现象**：页面右上角「更新于 2026-12-15 09:31:07」一直不变；顶部状态条变成「数据未更新」。
 
-**原因**：`dashboard.json` 靠 `live_monitor.py`（交易时段每 30 秒）和 `intraday_monitor.py`（每 300 秒）重建。两个进程都死了，或者都被「单例锁」挡在门外，文件就不会再写。前端每 15 秒 fetch 一次，读的是同一份旧文件，所以看起来「页面活着、数字冻住」。
+**原因**：`dashboard.json` 靠 `live_monitor.py`（交易时段默认每 10 秒）和 `intraday_monitor.py`（每 300 秒）重建。两个进程都死了，或者都被「单例锁」挡在门外，文件就不会再写。前端每 15 秒 fetch 一次，读的是同一份旧文件，所以看起来「页面活着、数字冻住」。
 
 **处理**：
 
@@ -151,7 +151,7 @@ if not price:            # 盘前/停牌
 
 如果真把 `0` 当现价用，任何持仓的浮亏都会算成 `-100%`，第一轮风控就会全仓止损。所以这里刻意选择「显示未知」。
 
-**处理**：不用处理。开盘后（09:30 之后）第一轮 30 秒轮询就会带上真实价格。想确认防护是否生效：
+**处理**：不用处理。开盘后（09:30 之后）第一轮轮询（默认 10 秒一轮）就会带上真实价格。想确认防护是否生效：
 
 ```bash
 cd "$SIMSTOCK_HOME" && python3 -c "
@@ -459,7 +459,7 @@ for ln in open('$SIMSTOCK_HOME/data/reasoning.jsonl'):
 | 看板某列显示 `--` | 该字段是 `null`（`chg_pct` 盘前无意义、`weight` 总资产为 0 等） | 正常，前端对空值有保护 |
 | `health_check.py` 报 `✗ dashboard.json 不存在` | 全新账户还没跑过任何一轮监控 | `python3 intraday_monitor.py --once` 生成一份即可 |
 | `health_check.py` 报 `✗ live_monitor 存活` 但页面正常 | pid 文件缺失或指向旧 pid，而进程实际在跑 | `pgrep -af live_monitor.py` 核对；重启该服务让 pid 文件重写 |
-| 日报里「今日无成交」连续好几天 | 门槛没被触发（不是故障）：30 秒轮询下没到 -4.2%、没到 +3.5% 放量 | 看 `data/journal_*.jsonl` 为空即可确认；想更敏感就调 `config.json` 的 `breakout` 门槛后重启 |
+| 日报里「今日无成交」连续好几天 | 门槛没被触发（不是故障）：高频轮询下没到 -4.2%、没到 +3.5% 放量 | 看 `data/journal_*.jsonl` 为空即可确认；想更敏感就调 `config.json` 的 `breakout` 门槛后重启 |
 | 收盘调仓没执行 | `daily_digest.py` 只由定时任务触发，常驻进程不做收盘调仓 | 手动 `cd "$SIMSTOCK_HOME" && python3 daily_digest.py` |
 | `ModuleNotFoundError: No module named 'requests'` | cron/launchd 用的是另一个 python | 用绝对路径 python 重装服务：`bash scripts/install_service.sh --python "$(command -v python3)"` |
 | 磁盘被日志吃满 | 事件流有 500 条滚动上限，但 `journal`/`reasoning`/`worklog` 是永久追加 | 归档旧文件：`mkdir -p data/archive && mv data/*.jsonl.2* data/archive/`（不要删当日文件） |

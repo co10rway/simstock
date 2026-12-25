@@ -63,7 +63,9 @@ def close_rebalance(pf, date, prices, qmap):
                 log_journal(date, {"ts": dt.datetime.now().isoformat(timespec="seconds"),
                                    "code": code, "name": pos["name"], "side": "SELL",
                                    "price": px, "reason": "close_weak",
-                                   "pnl_pct": round(pc, 4)})
+                                   "pnl_pct": round(pc, 4),
+                                   "shares": t["shares"], "amount": t["amount"],
+                                   "fee": t["fee"], "realized_pnl": t.get("realized_pnl")})
                 log_work(f"收盘调出卖出 {pos['name']}({code}) @{px:.2f}", code=code,
                          side="SELL", reason="close_weak", pnl_pct=round(pc * 100, 2))
                 record_reason("close", f"收盘调出弱势持仓 {pos['name']}({code})",
@@ -101,7 +103,9 @@ def close_rebalance(pf, date, prices, qmap):
             log_journal(date, {"ts": dt.datetime.now().isoformat(timespec="seconds"),
                                "code": code, "name": pos["name"], "side": "SELL",
                                "price": q["price"], "reason": "close_tiny_position",
-                               "pnl_pct": round(pc, 4)})
+                               "pnl_pct": round(pc, 4),
+                               "shares": t["shares"], "amount": t["amount"],
+                               "fee": t["fee"], "realized_pnl": t.get("realized_pnl")})
             log_work(f"零碎仓整理卖出 {pos['name']}({code}) @{q['price']:.2f}", code=code,
                      side="SELL", reason="close_tiny_position", pnl_pct=round(pc * 100, 2))
             record_reason("close", f"零碎仓整理 {pos['name']}({code})",
@@ -166,7 +170,8 @@ def close_rebalance(pf, date, prices, qmap):
                 notes.append(f"买入 {name}({code}) {shares}股 @{px:.2f}")
                 log_journal(date, {"ts": dt.datetime.now().isoformat(timespec="seconds"),
                                    "code": code, "name": name, "side": "BUY",
-                                   "price": px, "reason": "close_strong", "chg_pct": round(chg, 2)})
+                                   "price": px, "reason": "close_strong", "chg_pct": round(chg, 2),
+                                   "shares": t["shares"], "amount": t["amount"], "fee": t["fee"]})
                 log_work(f"收盘调入买入 {name}({code}) {shares}股 @{px:.2f}", code=code,
                          side="BUY", reason="close_strong")
                 record_reason("close", f"收盘调入强势标的 {name}({code})",

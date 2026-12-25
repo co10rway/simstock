@@ -270,7 +270,7 @@ PATH=<python 所在目录>:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
 | `digest` | `35 15 * * 1-5` | 15:35 | `daily_digest.py` |
 | `weekly` | `0 10 * * 6` | 周六 10:00 | `daily_ops.py weekly` |
 
-> 盘中这 5 个检查点只是**显式汇报点**；真正的 30 秒风控节拍由常驻进程 `live_monitor` 承担，不依赖 cron。
+> 盘中这 5 个检查点只是**显式汇报点**；真正的高频风控节拍由常驻进程 `live_monitor` 承担（默认 10 秒一轮），不依赖 cron。
 
 ### 5.3 风险（都会实际发生，别忽略）
 

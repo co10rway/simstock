@@ -29,7 +29,7 @@ NAV_PATH = os.path.join(BASE, "data", "nav_history.csv")
 INTRADAY_STOP_PCT = 0.042      # 盘中硬止损：成本 -4.2%
 HARD_STOP_PCT = 0.06           # 深度止损：不计确认，直接卖
 STOP_CONFIRM_SECONDS = int(CFG.risk.get("stop_confirm_seconds", 60))   # 浅止损：连续低于线该秒数才确认
-# 旧参数：按「轮询次数」确认，与轮询间隔强耦合——两个进程（live 30s / intraday 300s）
+# 旧参数：按「轮询次数」确认，与轮询间隔强耦合——两个进程（live 10s / intraday 300s）
 # 交替累加同一个 stop_streak，会让「2 次确认」实际变成 30 秒或 5 分钟。已废弃，仅留兼容读。
 STOP_CONFIRM_POLLS = 2
 TRAIL_TRIGGER_PCT = 0.05       # 浮盈 +5% 起启动移动止盈
@@ -306,7 +306,8 @@ def _poll_core(pf, date, last_times):
                     log_journal(date, {"ts": dt.datetime.now().isoformat(timespec="seconds"),
                                        "code": code, "name": name, "side": "SELL",
                                        "price": px, "reason": "intraday_stop", "pnl_pct": round(pc, 4),
-                                       "note": why})
+                                       "note": why, "shares": t["shares"], "amount": t["amount"],
+                                       "fee": t["fee"], "realized_pnl": t.get("realized_pnl")})
                     log_work(f"盘中止损卖出 {name}({code}) @{px:.2f}（{why}）",
                              code=code, side="SELL", reason="intraday_stop", pnl_pct=round(pc*100, 2))
                     record_reason("intraday", f"盘中硬止损卖出 {name}({code})",
@@ -336,7 +337,9 @@ def _poll_core(pf, date, last_times):
                                            "code": code, "name": name, "side": "SELL",
                                            "price": px, "reason": "trail_tp",
                                            "pnl_pct": round(pc, 4),
-                                           "tod_high": tod_high, "pullback": round(pullback, 4)})
+                                           "tod_high": tod_high, "pullback": round(pullback, 4),
+                                           "shares": t["shares"], "amount": t["amount"],
+                                           "fee": t["fee"], "realized_pnl": t.get("realized_pnl")})
                         log_work(f"盘中锁盈卖出 {name}({code}) @{px:.2f}", code=code,
                                  side="SELL", reason="trail_tp", pnl_pct=round(pc*100, 2))
                         record_reason("intraday", f"盘中移动止盈锁定利润 {name}({code})",
@@ -424,7 +427,8 @@ def _breakout_add(pf, date, wq, prices, real_pf):
             log_journal(date, {"ts": dt.datetime.now().isoformat(timespec="seconds"),
                                "code": code, "name": name, "side": "BUY", "price": px,
                                "reason": "breakout", "chg_pct": round(chg, 2),
-                               "vol_ratio": round(vr, 2)})
+                               "vol_ratio": round(vr, 2),
+                               "shares": t["shares"], "amount": t["amount"], "fee": t["fee"]})
             log_work(f"盘中突破加仓买入 {name}({code}) {shares}股 @{px:.2f}", code=code,
                      side="BUY", reason="breakout")
             record_reason("intraday", f"盘中放量突破加仓 {name}({code})",

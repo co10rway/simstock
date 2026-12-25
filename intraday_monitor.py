@@ -5,7 +5,7 @@
   python3 intraday_monitor.py --once     # 跑一次即退出（供定时任务调用）
   python3 intraday_monitor.py --snap     # 打印一次盘中快照
 
-说明：真实风控节拍由 live_monitor 的 30 秒循环承担；本进程 300 秒一轮是第二道保险，
+说明：真实风控节拍由 live_monitor 的高频循环承担（config.schedule.session_poll_s，默认 10 秒）；本进程 300 秒一轮是第二道保险，
 并作为盘中定时任务（10:05/10:30/13:30/14:00/14:30）的执行入口。
 """
 import os

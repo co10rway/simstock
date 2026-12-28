@@ -13,6 +13,7 @@ import subprocess
 
 from compat import (ensure_utf8_stdout, is_zombie, hold_process_lock,
                     pid_alive as _compat_pid_alive, spawn_kwargs)
+from config import CFG
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 PY = "/opt/homebrew/bin/python3"
@@ -24,6 +25,10 @@ ENV["PATH"] = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 
 LOG = os.path.join(BASE, "data", "watchdog.out.log")
 ERR = os.path.join(BASE, "data", "watchdog.err.log")
+
+WATCHDOG_INTERVAL = int(CFG.schedule.get("watchdog_interval_s", 60))   # 常态检查间隔（秒）
+QUICK_PASSES = 3        # 启动后的头几轮用短间隔再查一遍（见 main 里的说明）
+QUICK_SLEEP = 5
 
 SERVICES = [
     # (名称, 脚本, 是否用 pid 锁文件检测)
@@ -167,6 +172,11 @@ def main():
         return
 
     log(f"看门狗启动（pid {os.getpid()}）")
+    # 刚启动的头几轮用短间隔：整套服务被重启时，旧进程可能还没退干净，
+    # serve_dashboard 是按端口判活的，port_open() 会误判「已在运行」，接着睡满
+    # 60 秒——2026-12-28 16:31 实测看板因此多宕了约 1 分钟（16:31:09 看门狗启动，
+    # 16:32:15 下一轮才发现 8131 没在听，16:32:18 才拉起）。短间隔复查把这窗口压到几秒。
+    quick = QUICK_PASSES
     while True:
         _reap()
         for name, script, use_pid in SERVICES:
@@ -180,7 +190,9 @@ def main():
                     log(f"已拉起 {name}")
                 else:
                     log(f"{name} 拉起后仍未就绪，下一轮重试")
-        time.sleep(60)
+        time.sleep(QUICK_SLEEP if quick > 0 else WATCHDOG_INTERVAL)
+        if quick > 0:
+            quick -= 1
 
 
 if __name__ == "__main__":

@@ -17,7 +17,7 @@ from portfolio import Portfolio
 from runner import run as close_rebalance
 from intraday import (PORTFOLIO_PATH, NAV_PATH, read_journal, log_journal)
 from reasoning import record as record_reason
-from snapshot import build as build_dashboard
+from snapshot import build as build_dashboard, trade_time
 from universe import UNIVERSE, TACTICAL
 from config import CFG
 
@@ -45,7 +45,9 @@ def build_report(pf, date, prices, notes, acts, idx_txt, qmap=None, idx_chg=None
                "cum_pct": (total / pf.initial_capital - 1) * 100,
                "n_positions": len(pf.positions)}
     journal = read_journal(date)
-    trades_today = [t for t in pf.trades if t.get("date") == date]
+    # 成交时刻统一走 snapshot.trade_time：旧记录把 15:35 的记账时刻写进了 time，
+    # 日报的「今日成交」要跟看板一致显示 15:00:00（回补历史某天时也一样）。
+    trades_today = [dict(t, time=trade_time(t)[0]) for t in pf.trades if t.get("date") == date]
 
     L = [f"# 模拟盘日报 · {date}", ""]
 

@@ -25,6 +25,23 @@ def _r(x, n=2):
         return None
 
 
+def trade_time(t):
+    """成交记录对外展示用的 (成交时刻, 记账时刻)。
+
+    收盘价调仓按 15:00 收盘价成交，但脚本在 15:35 日结时才记账。旧记录把记账时刻
+    （15:35/15:49）写进了 time，看着像盘后交易——这里把成交时刻还原成 15:00:00，
+    原记账时刻留在 booked_at，不改动 data/ 里的原始记录。看板、日报、周报共用这一处口径。
+    """
+    note = t.get("note", "") or ""
+    basis = t.get("fill_basis") or (
+        "close" if note.startswith("收盘") or note.startswith("零碎仓") else "realtime")
+    tm = t.get("time")
+    booked = t.get("booked_at")
+    if basis == "close" and not booked and tm and tm > "15:00:00":
+        booked, tm = tm, "15:00:00"
+    return tm, booked
+
+
 def read_events(limit=40):
     if not os.path.exists(EVENTS_PATH):
         return []
@@ -118,10 +135,7 @@ def build(pf, prices=None, names=None, quotes=None, notes="纯模拟盘，非投
         # 原记账时刻留在 booked_at，不改动 data/ 里的原始记录。
         basis = t.get("fill_basis") or (
             "close" if note.startswith("收盘") or note.startswith("零碎仓") else "realtime")
-        tm = t.get("time")
-        booked = t.get("booked_at")
-        if basis == "close" and not booked and tm and tm > "15:00:00":
-            booked, tm = tm, "15:00:00"
+        tm, booked = trade_time(t)
         return {"date": t.get("date"), "time": tm, "booked_at": booked,
                 "fill_basis": basis, "code": t.get("code"),
                 "name": t.get("name"), "side": t.get("side"), "shares": t.get("shares"),

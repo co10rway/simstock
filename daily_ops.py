@@ -15,6 +15,7 @@ from portfolio import Portfolio
 from intraday import PORTFOLIO_PATH, NAV_PATH
 from intraday import STOP_CONFIRM_SECONDS as _STOP_CONFIRM_SECONDS
 from reasoning import record as record_reason
+from snapshot import trade_time
 from universe import UNIVERSE, TACTICAL
 from config import CFG
 
@@ -219,7 +220,7 @@ def weekly():
     L.append(f"## 本周成交（{len(wt)} 笔）")
     if wt:
         for t in wt:
-            L.append(f"- {t['date']} {t.get('time','')} {t['side']} {t['name']}({t['code']}) "
+            L.append(f"- {t['date']} {trade_time(t)[0] or ''} {t['side']} {t['name']}({t['code']}) "
                      f"{t['shares']}股 @{t['price']} — {t.get('note','')}")
     else:
         L.append("- 本周无成交。")

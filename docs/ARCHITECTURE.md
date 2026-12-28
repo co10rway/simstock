@@ -232,7 +232,7 @@ day_pnl = total - prev_total
 
 1. 持仓数 `< max_positions`；`room = 总资产 * 0.65 - 持仓市值`，`room <= 总资产 * 0.5%` 直接放弃。
 2. 单日已加仓只数 `< max_add_daily`。
-3. 逐只过滤：`chg_pct >= 门槛`（默认 3.5%）、`vol_ratio >= 门槛`（默认 1.5）、`现价 >= 当日最高 * 0.985`；已在持仓、当日已卖出的跳过。
+3. 候选池 = 自选池全部（`UNIVERSE + TACTICAL`，默认 25 + 4 = 29 只，与收盘调入、`WATCH` 报价池一致）。逐只过滤：`chg_pct >= 门槛`（默认 3.5%）、`vol_ratio >= 门槛`（默认 1.5）、`现价 >= 当日最高 * 0.985`；已在持仓、当日已卖出的跳过。
 4. **大盘走弱时收紧**：上证涨跌幅 `<= -0.8` 时，量比门槛升到 `2.5`、涨幅门槛 ×`1.6`（即 5.6%），且**缺量比（新浪降级）时不追**。
 5. 按 `(-涨幅, -量比)` 排序，取前 `max_add_per_poll` 只；每只额度 `min(room, cash) / 只数`，再被 `总资产 * 单只上限` 截断。
 
@@ -256,7 +256,7 @@ day_pnl = total - prev_total
 | 项 | 现状 | 影响 |
 |---|---|---|
 | `runner.py` 收盘买入门槛 | 已改为读 `config.close`：`buy_min_chg_pct` / `buy_min_vol_ratio` / `buy_min_breadth_ratio` | 三个都能在 `config.json` 调；`buy_min_breadth_ratio` 是弱市闸门，设 0 关闭 |
-| `reasoning.py` 的落盘目录 | 用 `os.path.dirname(__file__)/data`，**没走** `CFG.home` / `SIMSTOCK_HOME` | 代码目录与运行目录相同时无差别；只有把 `SIMSTOCK_HOME` 指到第三个位置时，`reasoning.jsonl`/`worklog.jsonl` 会落到代码目录 |
+| `reasoning.py` 的落盘目录 | 已走 `CFG.reasoning_path` / `CFG.data_dir`（`BASE = str(CFG.home)`） | 与 `SIMSTOCK_HOME` 一致，旧版「固定落代码目录」的问题已不存在 |
 | `schedule.news_interval_s` | 读进 `live_monitor.NEWS_INTERVAL_S`，但**没有任何代码使用** | 当前没有资讯/新闻模块，改它没有效果 |
 | `currency` | 在 `DEFAULTS` 里，**没有代码读取** | 纯占位，改它没有效果 |
 | `dashboard.html` 的 `POLL_MS` | 前端常量 15000 | 要改刷新频率得改前端，不是配置 |

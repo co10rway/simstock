@@ -383,7 +383,12 @@ def _breakout_add(pf, date, wq, prices, real_pf):
         return acts
 
     cands = []
-    for code, name in U:
+    # 候选 = 自选池全部（core + tactical）。原来只遍历 UNIVERSE（core 25 只），
+    # 自选池拆成 core/tactical 后这里漏了 tactical 4 只（赣锋/通威/中兴/歌尔）：
+    # 它们能被收盘调入、也进了 WATCH 报价池，却永远进不了盘中突破加仓的候选，
+    # 与 runner.close_rebalance（UNIVERSE + TACTICAL）不一致。
+    # 自选池只有 core 的旧配置不受影响（TACTICAL 为空列表）。
+    for code, name in list(U) + list(TACTICAL):
         if code in pf.positions or code in sold_today:
             continue
         if _in_cooldown(code):

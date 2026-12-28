@@ -134,7 +134,7 @@ def build_report(pf, date, prices, notes, acts, idx_txt, qmap=None, idx_chg=None
         tot_real = sum(t["realized_pnl"] for t in sells_real)
         wins = [t for t in sells_real if t["realized_pnl"] > 0]
         losses = [t for t in sells_real if t["realized_pnl"] <= 0]
-        L.append(f"## 已实现盈亏（{len(sells_real)} 笔卖出，合计 {tot_real:+,.2f}）")
+        L.append(f"## 已实现盈亏（本版本起记录的 {len(sells_real)} 笔卖出，合计 {tot_real:+,.2f}）")
         L.append("| 日期 | 代码 | 名称 | 股数 | 成本 | 卖出价 | 已实现盈亏 | 备注 |")
         L.append("|---|---|---|---|---|---|---|---|")
         for t in sells_real[-10:]:
@@ -189,8 +189,10 @@ def _review(pf, date, prices, trades_today, rec, idx_txt):
     if sells_real:
         tot = sum(t["realized_pnl"] for t in sells_real)
         n_w = len([t for t in sells_real if t["realized_pnl"] > 0])
-        out.append(f"- 累计已实现盈亏 {tot:+,.2f}（{len(sells_real)} 笔卖出，其中盈利 {n_w} 笔，"
-                   f"已扣费用）。这部分是止损/调出落地的亏损，与持仓浮动盈亏是两笔账。")
+        out.append(f"- 已实现盈亏（本版本开始记录，不含 12-25 之前的卖出）{tot:+,.2f}"
+                   f"（{len(sells_real)} 笔卖出，其中盈利 {n_w} 笔，已扣费用）。"
+                   f"这部分是止损/调出落地的盈亏，与持仓浮动盈亏是两笔账；"
+                   f"不代表开户以来的累计已实现。")
 
     pos_pct = rec.get("market_value", 0) / rec.get("total", 1) * 100 if rec.get("total") else 0
     if pos_pct >= 63:

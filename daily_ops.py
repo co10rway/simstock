@@ -103,7 +103,10 @@ def premarket():
     else:
         L.extend(f"- {row}" for row in breadth_rows(br))
         ratio = br.get("ratio") or 0
-        if br.get("partial"):
+        if br.get("stale"):
+            L.append(f"- 判读：广度只有过期快照（{br.get('ts', '时间未知')}，接口不可用），"
+                     "过期数据不代表今天，暂不据此判读，等开盘后重新取数")
+        elif br.get("partial"):
             L.append("- 判读：盘前广度不完整，暂不据此调整仓位，等开盘后 10:05 的读数")
         elif ratio and ratio < 0.8:
             L.append(f"- 判读：涨跌比 {ratio} < 0.8，赚钱效应偏弱，今日以控仓与减仓为主，"

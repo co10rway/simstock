@@ -124,10 +124,16 @@ def close_rebalance(pf, date, prices, qmap):
     # 非弱市日的 2 笔是歌尔（+7.2% 锁盈）与中兴（−3.0%）。样本仅 6 笔，
     # 是「减少逆风下的追高」的防守闸门，不是收益保证；设 0 可关。
     # 广度取不到时闸门不生效（fail-open），避免行情源故障把调仓整段停掉。
+    # market_breadth 接口挂了会退回历史快照并标 stale=True——那是上一交易日（甚至更早）
+    # 的涨跌比，不能当今天的市场环境用：只认 stale=False 的当次读数，过期快照同样
+    # 按「不可用」处理（fail-open，并在报告里写明），否则昨天 0.16 的弱市读数会把
+    # 今天本可执行的收盘调仓整段拦掉。
     if BUY_MIN_BREADTH_RATIO > 0 and len(pf.positions) < MAX_POSITIONS:
-        br = market_breadth(force=True)
-        ratio = (br or {}).get("ratio")
-        if ratio is None:
+        br = market_breadth(force=True) or {}
+        ratio = br.get("ratio")
+        if br.get("stale"):
+            notes.append(f"全A涨跌比只有过期快照（{br.get('ts', '时间未知')}）：弱市闸门本次未生效")
+        elif ratio is None:
             notes.append("全A涨跌比不可用：弱市闸门本次未生效")
         elif ratio < BUY_MIN_BREADTH_RATIO:
             notes.append(f"弱市不再新开仓：全A涨跌比 {ratio} < {BUY_MIN_BREADTH_RATIO}，跳过收盘调入")

@@ -10,6 +10,7 @@ import datetime as dt
 from data_fetch import get_index_quotes, get_quotes, market_breadth
 from universe import UNIVERSE, TACTICAL
 from config import CFG
+from metrics import summary as metrics_summary
 
 BASE = str(CFG.home)
 DASH_PATH = CFG.dashboard_path
@@ -106,6 +107,20 @@ def build(pf, prices=None, names=None, quotes=None, notes="纯模拟盘，非投
         "position_pct": _r(mv / total * 100, 2) if total else None,
         "n_positions": len(pf.positions),
     }
+    # 绩效速览：最大回撤 / 当前回撤、已实现盈亏与胜率（口径在 metrics.py）。
+    # 看板卡片读这些键；老版本 dashboard.json 没有它们时前端显示 "--"。
+    _m = metrics_summary(pf)
+    _dd, _rz = _m["drawdown"], _m["realized"]
+    account.update({
+        "max_drawdown_pct": _dd["max_dd_pct"],
+        "current_drawdown_pct": _dd["cur_dd_pct"],
+        "dd_peak_date": _dd["max_dd_peak"],
+        "dd_trough_date": _dd["max_dd_trough"],
+        "peak_date": _dd["peak_date"],
+        "realized_pnl": _rz["total"] if _rz["n"] else None,
+        "realized_n": _rz["n"],
+        "win_rate_pct": _rz["win_rate_pct"],
+    })
 
     # ---- 持仓（含浮盈金额与权重）
     positions = []

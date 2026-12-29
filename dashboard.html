@@ -431,13 +431,23 @@ td.note{color:var(--muted);max-width:260px;overflow:hidden;text-overflow:ellipsi
     var pnlTone = cls(n(a.cum_pnl) !== null ? a.cum_pnl : a.cum_pct);
     var dayTone = cls(n(a.day_pnl) !== null ? a.day_pnl : a.day_pct);
 
+    // 绩效速览：最大回撤/已实现盈亏来自 dashboard.json 的 account（snapshot 用 metrics.py 算）。
+    // 老版本 dashboard.json 没有这些键时走 '--'，不报错。
+    var rzN = n(a.realized_n);
+    var rzSub = (rzN === null) ? '本版本起暂无卖出'
+      : ('已平仓 ' + num(rzN, 0) + ' 笔' + (n(a.win_rate_pct) !== null ? ' · 胜率 ' + ratio(a.win_rate_pct) : ''));
+    var hasDD = n(a.max_drawdown_pct) !== null;
+    var ddSub = hasDD ? ('当前回撤 ' + pct(a.current_drawdown_pct)) : '暂无净值记录';
+
     els.cards.innerHTML = [
       card('总资产', num(a.total, 2), a.initial !== undefined && a.initial !== null ? '初始 ' + num(a.initial, 2) : ''),
       card('累计盈亏', money(a.cum_pnl, 2), '收益率 ' + pct(a.cum_pct), pnlTone),
       card('今日盈亏', money(a.day_pnl, 2), '今日 ' + pct(a.day_pct), dayTone),
       card('持仓市值', num(a.market_value, 2), '持仓 ' + num(nPos, 0) + ' 只'),
       card('可用现金', num(a.cash, 2), cashShare === null ? '占比 --' : '占比 ' + ratio(cashShare)),
-      card('仓位占比', ratio(a.position_pct), '现金 ' + (cashShare === null ? '--' : ratio(cashShare)) + ' · 满仓 100%')
+      card('仓位占比', ratio(a.position_pct), '现金 ' + (cashShare === null ? '--' : ratio(cashShare)) + ' · 满仓 100%'),
+      card('最大回撤', hasDD ? pct(a.max_drawdown_pct) : '--', ddSub, hasDD ? cls(a.max_drawdown_pct) : ''),
+      card('已实现盈亏', n(a.realized_pnl) === null ? '--' : money(a.realized_pnl, 2), rzSub, n(a.realized_pnl) === null ? '' : cls(a.realized_pnl))
     ].join('');
   }
 

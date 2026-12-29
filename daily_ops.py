@@ -16,6 +16,7 @@ from intraday import PORTFOLIO_PATH, NAV_PATH
 from intraday import STOP_CONFIRM_SECONDS as _STOP_CONFIRM_SECONDS
 from reasoning import record as record_reason
 from snapshot import trade_time
+from metrics import summary as metrics_summary
 from universe import UNIVERSE, TACTICAL
 from config import CFG
 
@@ -214,6 +215,22 @@ def weekly():
             L.append(f"| {d} | {r['total']:,.2f} | {r.get('day_pnl', 0):+,.2f} |")
     else:
         L.append("- 本周无结算记录。")
+    L.append("")
+
+    # ---- 绩效指标：周报原来只有净值和成交，看不出「回撤多深、纪律性卖出赚不赚钱」
+    _pm = metrics_summary(pf)
+    _dd, _rz = _pm["drawdown"], _pm["realized"]
+    L.append("## 绩效指标")
+    if _dd["max_dd_pct"] is not None:
+        L.append(f"- 最大回撤 {_dd['max_dd_pct']:+.2f}%（{_dd['max_dd_peak']} 峰值 → "
+                 f"{_dd['max_dd_trough']} 谷底）｜当前回撤 {_dd['cur_dd_pct']:+.2f}%"
+                 f"（距峰值日 {_dd['peak_date']}）")
+    if _rz["n"]:
+        _pf = f"，盈亏比 {_rz['profit_factor']:.2f}" if _rz["profit_factor"] is not None else ""
+        L.append(f"- 已实现盈亏（本版本起 {_rz['n']} 笔卖出，不含更早的记录）：{_rz['total']:+,.2f}，"
+                 f"胜率 {_rz['win_rate_pct']:.1f}%（{_rz['wins']} 胜 / {_rz['losses']} 负）{_pf}")
+    else:
+        L.append("- 已实现盈亏：本版本起暂无带 realized_pnl 的卖出记录")
     L.append("")
 
     wt = [t for t in pf.trades if (today - dt.date.fromisoformat(t["date"])).days <= 7]

@@ -18,6 +18,7 @@ from runner import run as close_rebalance
 from intraday import (PORTFOLIO_PATH, NAV_PATH, read_journal, log_journal)
 from reasoning import record as record_reason
 from snapshot import build as build_dashboard, trade_time
+from metrics import summary as metrics_summary
 from universe import UNIVERSE, TACTICAL
 from config import CFG
 
@@ -59,6 +60,10 @@ def build_report(pf, date, prices, notes, acts, idx_txt, qmap=None, idx_chg=None
     L.append(f"- 现金 ¥{_fmt(rec.get('cash'))}，持仓市值 ¥{_fmt(rec.get('market_value'))}，"
              f"仓位 {rec.get('market_value', 0) / rec.get('total', 1) * 100:.1f}%")
     L.append(f"- 持仓 {rec.get('n_positions', 0)} 只 | {idx_txt}")
+    _dd = metrics_summary(pf)["drawdown"]
+    if _dd["max_dd_pct"] is not None:
+        L.append(f"- 回撤：当前 {_dd['cur_dd_pct']:+.2f}%（峰值日 {_dd['peak_date']}）｜"
+                 f"历史最大 {_dd['max_dd_pct']:+.2f}%（{_dd['max_dd_peak']} → {_dd['max_dd_trough']}）")
     L.append("")
 
     # ---- 市场广度：给「今天为什么这么做」一个可核对的市场背景

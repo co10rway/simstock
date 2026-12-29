@@ -155,6 +155,8 @@ def build(pf, prices=None, names=None, quotes=None, notes="纯模拟盘，非投
                 "fill_basis": basis, "code": t.get("code"),
                 "name": t.get("name"), "side": t.get("side"), "shares": t.get("shares"),
                 "price": _r(t.get("price"), 3), "amount": _r(t.get("amount")),
+                "cost": _r(t.get("cost"), 3), "fee": _r(t.get("fee")),
+                "realized_pnl": _r(t.get("realized_pnl")),
                 "note": note}
 
     trades_today = [_t(t) for t in pf.trades if t.get("date") == today]

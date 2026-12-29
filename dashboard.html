@@ -494,6 +494,17 @@ td.note{color:var(--muted);max-width:260px;overflow:hidden;text-overflow:ellipsi
     return '<span class="badge">' + esc(side || '--') + '</span>';
   }
 
+  // 已实现盈亏列：只有带 realized_pnl 的卖出才有数（12-25 起的成交才记这个字段）。
+  // 买入、以及更早的旧卖出记录显示 '—'，并给出 title 说明，不补造数字。
+  function realizedCell(t) {
+    var rz = n(t.realized_pnl);
+    if (String(t.side || '').toUpperCase() !== 'SELL' || rz === null) {
+      var tip = (String(t.side || '').toUpperCase() === 'SELL') ? '旧记录无已实现盈亏' : '买入无已实现盈亏';
+      return '<td class="flat" title="' + esc(tip) + '">—</td>';
+    }
+    return '<td class="' + cls(rz) + '">' + money(rz, 2) + '</td>';
+  }
+
   function tradesTable(list) {
     var rows = list.map(function (t) {
       t = obj(t);
@@ -506,6 +517,7 @@ td.note{color:var(--muted);max-width:260px;overflow:hidden;text-overflow:ellipsi
         + '<td>' + num(t.shares, 0) + '</td>'
         + '<td>' + price(t.price) + '</td>'
         + '<td>' + num(t.amount, 2) + '</td>'
+        + realizedCell(t)
         + '<td class="l note" title="' + esc(t.note || '') + '">' + esc(t.note || '—') + '</td>'
         + '</tr>';
     }).join('');
@@ -513,7 +525,7 @@ td.note{color:var(--muted);max-width:260px;overflow:hidden;text-overflow:ellipsi
     return '<table class="tbl"><thead><tr>'
       + '<th class="l">日期</th><th class="l">时间</th><th class="l">方向</th>'
       + '<th class="l">代码</th><th class="l">名称</th><th>股数</th><th>价格</th><th>金额</th>'
-      + '<th class="l">备注</th>'
+      + '<th>已实现盈亏</th><th class="l">备注</th>'
       + '</tr></thead><tbody>' + rows + '</tbody></table>';
   }
 

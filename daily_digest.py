@@ -87,11 +87,13 @@ def build_report(pf, date, prices, notes, acts, idx_txt, qmap=None, idx_chg=None
     # ---- 成交
     L.append(f"## 今日成交（{len(trades_today)} 笔）")
     if trades_today:
-        L.append("| 时间 | 方向 | 代码 | 名称 | 股数 | 价格 | 金额 | 备注 |")
-        L.append("|---|---|---|---|---|---|---|---|")
+        L.append("| 时间 | 方向 | 代码 | 名称 | 股数 | 价格 | 金额 | 已实现盈亏 | 备注 |")
+        L.append("|---|---|---|---|---|---|---|---|---|")
         for t in trades_today:
+            rz = t.get("realized_pnl")
+            rz_txt = f"{rz:+,.2f}" if (str(t.get("side", "")).upper() == "SELL" and rz is not None) else "—"
             L.append(f"| {t.get('time')} | {t.get('side')} | {t.get('code')} | {t.get('name')} | "
-                     f"{t.get('shares')} | {t.get('price')} | {_fmt(t.get('amount'))} | {t.get('note','')} |")
+                     f"{t.get('shares')} | {t.get('price')} | {_fmt(t.get('amount'))} | {rz_txt} | {t.get('note','')} |")
     else:
         L.append("今日无成交——没有触发止损/锁盈，也没有达到加仓门槛的标的。")
     L.append("")

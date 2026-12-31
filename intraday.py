@@ -211,7 +211,15 @@ def market_state():
 
 # ---------------------------------------------------------------- 主轮询
 def run_intraday_poll(pf, date, last_times=None):
-    """取跨进程排他锁 → 重载磁盘 → 决策 → 落盘，整段串行化。"""
+    """取跨进程排他锁 → 重载磁盘 → 决策 → 落盘，整段串行化。
+
+    非交易时段直接返回 []：盘中风控（止损/锁盈）与突破加仓只在交易时段执行，
+    盘后/盘前/周末的任何调用方都不应该产生「盘中成交」。这是第二道闸——
+    第一道是 live_monitor 的 trade=in_session（12-30 15:35:45 盘后突破买入
+    宁德时代就是漏了那道闸），intraday_monitor 的 --once 也经过这里。
+    """
+    if not in_trading_session():
+        return []
     with portfolio_lock(pf.path) as locked:
         if locked:
             try:

@@ -59,7 +59,7 @@ def detect_events(wq, names, held):
         emit_event(code, name, text, kind=kind)
 
 
-def one_iteration(pf, date, emit_events=True):
+def one_iteration(pf, date, emit_events=True, trade=True):
     quotes = get_quotes(WATCH)
     wq = {x["code"]: x for x in quotes if x and x.get("price")}
     names = {x["code"]: x["name"] for x in quotes if x and x.get("name")}
@@ -71,7 +71,11 @@ def one_iteration(pf, date, emit_events=True):
         except Exception:
             pass
 
-    acts = run_intraday_poll(pf, date, {})
+    # trade=False：非交易时段只刷新行情与看板，不跑止损/锁盈/突破加仓。
+    # 原来这里无条件调 run_intraday_poll，空闲轮询（60s 一次）照样拿收盘后的
+    # 行情做决策——2026-12-30 15:35:45 就这么在盘后「放量突破」买入了宁德时代
+    # 400 股（收盘价 215.85、量比 2.04），成交时间落在盘后，被 health_check 抓到。
+    acts = run_intraday_poll(pf, date, {}) if trade else []
     try:
         build_dashboard(pf, prices=prices, names=names, quotes=quotes)
     except Exception as e:
@@ -90,7 +94,7 @@ def main():
         in_session = in_trading_session()
         try:
             pf.reload()
-            acts, prices = one_iteration(pf, date, emit_events=in_session)
+            acts, prices = one_iteration(pf, date, emit_events=in_session, trade=in_session)
             if acts:
                 print(f"[{now_hm()}] 本轮操作 {len(acts)} 笔", flush=True)
         except Exception as e:
